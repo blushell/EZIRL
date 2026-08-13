@@ -1,0 +1,37 @@
+#include "obfuscation.h"
+
+static constexpr char K = 0x5A;
+
+template<unsigned N>
+struct XorStr {
+	char data[N];
+	constexpr XorStr(const char (&s)[N]) : data{}
+	{
+		for (unsigned i = 0; i < N; i++)
+			data[i] = s[i] ^ K;
+	}
+};
+
+template<unsigned N>
+static void xor_dec(char *out, const XorStr<N> &x)
+{
+	for (unsigned i = 0; i < N; i++)
+		out[i] = x.data[i] ^ K;
+}
+
+#define OBF_FUNC(fn, literal)                       \
+	static constexpr XorStr _enc_##fn(literal); \
+	extern "C" const char *fn(void)             \
+	{                                           \
+		static char buf[sizeof(literal)];   \
+		static int ready;                   \
+		if (!ready) {                       \
+			xor_dec(buf, _enc_##fn);    \
+			ready = 1;                  \
+		}                                   \
+		return buf;                         \
+	}
+
+OBF_FUNC(obf_ipify_host,          "api.ipify.org")
+OBF_FUNC(obf_duckdns_host,        "www.duckdns.org")
+OBF_FUNC(obf_duckdns_update_fmt,  "/update?domains=%s&token=%s&verbose=true")
