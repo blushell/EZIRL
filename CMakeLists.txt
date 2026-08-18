@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
+# Must be set before project() to affect the compiler checks.
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING
+        "Minimum macOS version (matches OBS Studio 31+)" FORCE)
+endif()
+
 project(ezirl VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
@@ -10,6 +16,12 @@ set(CMAKE_AUTOMOC OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+if(DEFINED PLUGIN_VERSION_OVERRIDE)
+    set(_PLUGIN_VER "${PLUGIN_VERSION_OVERRIDE}")
+else()
+    set(_PLUGIN_VER "${PROJECT_VERSION}")
 endif()
 
 # --- Plugin sources ---
@@ -89,9 +101,69 @@ if(WIN32)
     target_compile_definitions(ezirl PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(ezirl PRIVATE /Zc:__cplusplus /permissive- /utf-8)
 
+elseif(APPLE)
+    # ================================================================
+    #  macOS: explicit dependency paths (set by CI)
+    #
+    #  OBS ships no pkg-config files on macOS, so we link straight
+    #  against the dylibs inside OBS.app and take headers from a
+    #  sparse checkout of the matching obs-studio tag. FFmpeg and Qt6
+    #  come from obs-deps, so their install names line up with the
+    #  copies OBS already loads at runtime.
+    # ================================================================
+    set(OBS_SOURCE_DIR "" CACHE PATH "Path to obs-studio source tree (for headers)")
+    set(OBS_LIB_DIR    "" CACHE PATH "Path to OBS dylibs extracted from OBS.app")
+    set(FFMPEG_DIR     "" CACHE PATH "Path to macos-deps (include + lib)")
+
+    find_library(OBS_LIB obs
+        PATHS "${OBS_LIB_DIR}" REQUIRED NO_DEFAULT_PATH)
+    find_library(OBS_FRONTEND_LIB obs-frontend-api
+        PATHS "${OBS_LIB_DIR}" REQUIRED NO_DEFAULT_PATH)
+
+    foreach(_av avformat avcodec avutil swscale swresample)
+        find_library(FFMPEG_${_av}_LIB ${_av}
+            PATHS "${FFMPEG_DIR}/lib" REQUIRED NO_DEFAULT_PATH)
+        list(APPEND _FFMPEG_LIBS "${FFMPEG_${_av}_LIB}")
+    endforeach()
+
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+
+    # Prefer the obs-deps curl (same one OBS loads), fall back to the SDK.
+    find_library(CURL_LIB curl PATHS "${FFMPEG_DIR}/lib" NO_DEFAULT_PATH)
+    if(CURL_LIB)
+        set(_CURL_TARGET "${CURL_LIB}")
+    else()
+        find_package(CURL REQUIRED)
+        set(_CURL_TARGET CURL::libcurl)
+    endif()
+
+    target_include_directories(ezirl PRIVATE
+        "${OBS_SOURCE_DIR}/libobs"
+        "${OBS_SOURCE_DIR}/frontend/api"
+        "${FFMPEG_DIR}/include"
+    )
+
+    target_link_libraries(ezirl
+        "${OBS_LIB}"
+        "${OBS_FRONTEND_LIB}"
+        ${_FFMPEG_LIBS}
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+        "${_CURL_TARGET}"
+    )
+
+    # OBS loads plugins as .plugin bundles from
+    # ~/Library/Application Support/obs-studio/plugins/
+    set_target_properties(ezirl PROPERTIES
+        BUNDLE TRUE
+        BUNDLE_EXTENSION plugin
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos/Info.plist.in"
+    )
+
 else()
     # ================================================================
-    #  Linux / macOS: find system packages
+    #  Linux: find system packages
     # ================================================================
     find_package(PkgConfig REQUIRED)
 
@@ -150,12 +222,6 @@ else()
     include(GNUInstallDirs)
     install(TARGETS ezirl
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/obs-plugins")
-endif()
-
-if(DEFINED PLUGIN_VERSION_OVERRIDE)
-    set(_PLUGIN_VER "${PLUGIN_VERSION_OVERRIDE}")
-else()
-    set(_PLUGIN_VER "${PROJECT_VERSION}")
 endif()
 
 option(DEBUG_BUILD "Debug build: enable verbose plugin logging" OFF)

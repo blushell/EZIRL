@@ -10,33 +10,55 @@ on:
         required: true
 
 env:
-  OBS_VERSION: '32.1.0'
-  OBS_DEPS_VERSION: '2025-08-23'
-  PLUGIN_NAME: 'easy-irl-stream'
+  OBS_VERSION: '32.2.1'
+  OBS_DEPS_VERSION: '2026-07-15'
+  PLUGIN_NAME: 'ezirl'
 
 jobs:
   # ============================================================
-  #  Windows Build
+  #  Resolve the version once for every downstream job
+  # ============================================================
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - name: Determine version
+        id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" == "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+            echo "tag=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+          else
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+            echo "tag=v${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          fi
+
+  # ============================================================
+  #  Windows Build (x64 + arm64)
   # ============================================================
   build-windows:
+    needs: version
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            msvc_arch: amd64
+          - arch: arm64
+            msvc_arch: amd64_arm64
+    env:
+      VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: x64
-
-      - name: Determine version
-        id: version
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" == "push" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
-          else
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          fi
+          arch: ${{ matrix.msvc_arch }}
 
       - name: Clone OBS headers
         shell: bash
@@ -63,21 +85,21 @@ jobs:
       - name: Download OBS deps (FFmpeg)
         shell: powershell
         run: |
-          $url = "https://github.com/obsproject/obs-deps/releases/download/${{ env.OBS_DEPS_VERSION }}/windows-deps-${{ env.OBS_DEPS_VERSION }}-x64.zip"
+          $url = "https://github.com/obsproject/obs-deps/releases/download/${{ env.OBS_DEPS_VERSION }}/windows-deps-${{ env.OBS_DEPS_VERSION }}-${{ matrix.arch }}.zip"
           Invoke-WebRequest -Uri $url -OutFile deps/obs-deps.zip -UseBasicParsing
           Expand-Archive -Path deps/obs-deps.zip -DestinationPath deps/obs-deps -Force
 
       - name: Download Qt6 deps
         shell: powershell
         run: |
-          $url = "https://github.com/obsproject/obs-deps/releases/download/${{ env.OBS_DEPS_VERSION }}/windows-deps-qt6-${{ env.OBS_DEPS_VERSION }}-x64.zip"
+          $url = "https://github.com/obsproject/obs-deps/releases/download/${{ env.OBS_DEPS_VERSION }}/windows-deps-qt6-${{ env.OBS_DEPS_VERSION }}-${{ matrix.arch }}.zip"
           Invoke-WebRequest -Uri $url -OutFile deps/qt6.zip -UseBasicParsing
           Expand-Archive -Path deps/qt6.zip -DestinationPath deps/qt6 -Force
 
       - name: Download OBS binaries
         shell: powershell
         run: |
-          $url = "https://github.com/obsproject/obs-studio/releases/download/${{ env.OBS_VERSION }}/OBS-Studio-${{ env.OBS_VERSION }}-Windows-x64.zip"
+          $url = "https://github.com/obsproject/obs-studio/releases/download/${{ env.OBS_VERSION }}/OBS-Studio-${{ env.OBS_VERSION }}-Windows-${{ matrix.arch }}.zip"
           Invoke-WebRequest -Uri $url -OutFile deps/obs-bin.zip -UseBasicParsing
           Expand-Archive -Path deps/obs-bin.zip -DestinationPath deps/obs-bin -Force
 
@@ -107,7 +129,7 @@ jobs:
               Write-Host "  $dllName exports: $exportCount"
               if ($exportCount -lt 1) { throw "No exports found in $dllName.dll - dumpbin parsing failed" }
               $defLines -join "`n" | Out-File -Encoding ASCII "$outDir/$dllName.def" -NoNewline
-              & lib /nologo /def:"$outDir/$dllName.def" /out:"$outDir/$dllName.lib" /machine:x64
+              & lib /nologo /def:"$outDir/$dllName.def" /out:"$outDir/$dllName.lib" /machine:${{ matrix.arch }}
               if (-not (Test-Path "$outDir/$dllName.lib")) { throw "Failed to create $dllName.lib" }
               $libSize = [math]::Round((Get-Item "$outDir/$dllName.lib").Length / 1KB, 1)
               Write-Host "  $dllName.lib size: $libSize KB"
@@ -124,50 +146,166 @@ jobs:
             -DOBS_LIB_DIR="deps/obs-libs" `
             -DFFMPEG_DIR="deps/obs-deps" `
             -DQT6_DIR="deps/qt6" `
-            -DPLUGIN_VERSION_OVERRIDE="${{ steps.version.outputs.version }}"
+            -DPLUGIN_VERSION_OVERRIDE="${env:VER}"
           cmake --build build --config RelWithDebInfo
 
       - name: Create portable zip
         shell: powershell
         run: |
-          $ver = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force "release" | Out-Null
-          $dir = "staging/easy-irl-stream"
+          $dir = "staging/ezirl"
           New-Item -ItemType Directory -Force "$dir/obs-plugins/64bit" | Out-Null
-          Copy-Item "build/easy-irl-stream.dll" "$dir/obs-plugins/64bit/"
-          Compress-Archive -Path "$dir/*" -DestinationPath "release/easy-irl-stream-$ver-windows-x64.zip"
+          Copy-Item "build/ezirl.dll" "$dir/obs-plugins/64bit/"
+          Compress-Archive -Path "$dir/*" -DestinationPath "release/ezirl-${env:VER}-windows-${{ matrix.arch }}.zip"
 
+      # Inno Setup targets x64 only; arm64 users take the portable zip.
       - name: Build installer
+        if: matrix.arch == 'x64'
         shell: powershell
         run: |
           choco install innosetup -y --no-progress | Out-Null
-          $ver = "${{ steps.version.outputs.version }}"
           & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" `
-            /DMyAppVersion=$ver installer/installer.iss
+            /DMyAppVersion=${env:VER} installer/installer.iss
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: windows-release
+          name: windows-release-${{ matrix.arch }}
+          path: release/*
+
+  # ============================================================
+  #  macOS Build (universal: arm64 + x86_64)
+  # ============================================================
+  build-macos:
+    needs: version
+    runs-on: macos-14
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Clone OBS headers
+        run: |
+          git clone --depth 1 --branch "$OBS_VERSION" \
+            --filter=blob:none --sparse \
+            https://github.com/obsproject/obs-studio.git deps/obs-studio
+          cd deps/obs-studio
+          git sparse-checkout set libobs frontend/api
+
+      - name: Create obsconfig.h
+        run: |
+          cat > deps/obs-studio/libobs/obsconfig.h <<'EOF'
+          #pragma once
+          #define OBS_DATA_PATH "../Resources"
+          #define OBS_PLUGIN_PATH "../PlugIns"
+          #define OBS_PLUGIN_DESTINATION "PlugIns"
+          #define OBS_INSTALL_PREFIX ""
+          #define OBS_RELEASE_CANDIDATE 0
+          #define OBS_BETA 0
+          EOF
+
+      - name: Download OBS deps (FFmpeg, universal)
+        run: |
+          mkdir -p deps/obs-deps
+          curl -fsSL -o deps/obs-deps.tar.xz \
+            "https://github.com/obsproject/obs-deps/releases/download/$OBS_DEPS_VERSION/macos-deps-$OBS_DEPS_VERSION-universal.tar.xz"
+          tar -xf deps/obs-deps.tar.xz -C deps/obs-deps
+
+      - name: Download Qt6 deps (universal)
+        run: |
+          mkdir -p deps/qt6
+          curl -fsSL -o deps/qt6.tar.xz \
+            "https://github.com/obsproject/obs-deps/releases/download/$OBS_DEPS_VERSION/macos-deps-qt6-$OBS_DEPS_VERSION-universal.tar.xz"
+          tar -xf deps/qt6.tar.xz -C deps/qt6
+
+      # OBS ships no import libraries or pkg-config files on macOS, so pull
+      # the real dylibs out of both official DMGs and lipo them together —
+      # linking against a fat file keeps the @rpath install names intact, so
+      # at load time dyld resolves them to OBS's own copies.
+      - name: Extract OBS libraries (universal)
+        run: |
+          set -euo pipefail
+          mkdir -p deps/obs-libs
+          for variant in Apple Intel; do
+            curl -fsSL -o "obs-$variant.dmg" \
+              "https://github.com/obsproject/obs-studio/releases/download/$OBS_VERSION/OBS-Studio-$OBS_VERSION-macOS-$variant.dmg"
+            hdiutil attach -nobrowse -readonly -noverify \
+              -mountpoint "/Volumes/obs-$variant" "obs-$variant.dmg"
+          done
+
+          echo "=== OBS.app frameworks ==="
+          ls -la /Volumes/obs-Apple/OBS.app/Contents/Frameworks || \
+            ls -la /Volumes/obs-Apple
+
+          find_lib() {
+            # $1 = mounted volume, $2 = find pattern. Mach-O only, so the
+            # framework's symlinks and stub headers are skipped.
+            # awk, not head: head would close the pipe early and trip pipefail.
+            # `|| true` so a miss falls through to the diagnostic below
+            # instead of being killed by `set -e` mid-substitution.
+            find "$1/OBS.app/Contents" -type f -name "$2" \
+              -exec sh -c 'file -b "$1" | grep -q "Mach-O"' _ {} \; -print \
+              | awk 'NR==1' || true
+          }
+
+          for lib in libobs libobs-frontend-api; do
+            case "$lib" in
+              libobs) pattern="libobs" ;;
+              *)      pattern="$lib*.dylib" ;;
+            esac
+            apple=$(find_lib /Volumes/obs-Apple "$pattern")
+            intel=$(find_lib /Volumes/obs-Intel "$pattern")
+            if [ -z "$apple" ] || [ -z "$intel" ]; then
+              echo "Could not locate $lib in one of the DMGs (apple='$apple' intel='$intel')" >&2
+              echo "--- Contents of OBS.app/Contents/Frameworks ---" >&2
+              ls -la /Volumes/obs-Apple/OBS.app/Contents/Frameworks >&2 || true
+              exit 1
+            fi
+            lipo -create "$apple" "$intel" -output "deps/obs-libs/$lib.dylib"
+            echo "$lib.dylib -> $(lipo -archs "deps/obs-libs/$lib.dylib")"
+          done
+
+          hdiutil detach /Volumes/obs-Apple
+          hdiutil detach /Volumes/obs-Intel
+
+      - name: Build plugin
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_PREFIX_PATH="$PWD/deps/qt6" \
+            -DOBS_SOURCE_DIR="$PWD/deps/obs-studio" \
+            -DOBS_LIB_DIR="$PWD/deps/obs-libs" \
+            -DFFMPEG_DIR="$PWD/deps/obs-deps" \
+            -DPLUGIN_VERSION_OVERRIDE="$VER"
+          cmake --build build --parallel
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          # Ad-hoc signature: arm64 refuses to load completely unsigned code.
+          codesign --force --sign - --timestamp=none build/ezirl.plugin
+          lipo -archs build/ezirl.plugin/Contents/MacOS/ezirl
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/ezirl.plugin "release/ezirl-$VER-macos-universal.zip"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-release
           path: release/*
 
   # ============================================================
   #  Linux Build
   # ============================================================
   build-linux:
+    needs: version
     runs-on: ubuntu-24.04
+    env:
+      VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
-
-      - name: Determine version
-        id: version
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" == "push" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
-          else
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          fi
 
       - name: Install dependencies
         run: |
@@ -206,18 +344,17 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DPLUGIN_VERSION_OVERRIDE="${{ steps.version.outputs.version }}" \
+            -DPLUGIN_VERSION_OVERRIDE="$VER" \
             ${{ steps.frontend.outputs.cmake_arg }}
           cmake --build build
 
       - name: Package
         run: |
-          ver="${{ steps.version.outputs.version }}"
           mkdir -p release
           mkdir -p staging/obs-plugins
-          cp build/easy-irl-stream.so staging/obs-plugins/
+          cp build/ezirl.so staging/obs-plugins/
           cd staging
-          tar czf ../release/easy-irl-stream-$ver-linux-x86_64.tar.gz *
+          tar czf "../release/ezirl-$VER-linux-x86_64.tar.gz" *
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v6
@@ -229,24 +366,12 @@ jobs:
   #  Create GitHub Release
   # ============================================================
   release:
-    needs: [build-windows, build-linux]
+    needs: [version, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
-
-      - name: Determine version
-        id: version
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" == "push" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
-            echo "tag=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
-          else
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-            echo "tag=v${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          fi
 
       - name: Download all artifacts
         uses: actions/download-artifact@v7
@@ -256,8 +381,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: Easy IRL Stream v${{ steps.version.outputs.version }}
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: EZIRL v${{ needs.version.outputs.version }}
           draft: false
           prerelease: false
           generate_release_notes: true
@@ -265,19 +390,28 @@ jobs:
             ## Installation
 
             ### Windows (Installer — recommended)
-            1. Download **`easy-irl-stream-${{ steps.version.outputs.version }}-windows-installer.exe`**
+            1. Download **`ezirl-${{ needs.version.outputs.version }}-windows-installer.exe`**
             2. Run the installer — it auto-detects your OBS installation
             3. Restart OBS
 
             ### Windows (Manual)
-            1. Download **`easy-irl-stream-${{ steps.version.outputs.version }}-windows-x64.zip`**
+            1. Download **`ezirl-${{ needs.version.outputs.version }}-windows-x64.zip`**
+               (or **`-windows-arm64.zip`** on an Arm device)
             2. Extract into your OBS Studio folder (e.g. `C:\Program Files\obs-studio\`)
             3. Restart OBS
 
+            ### macOS (Universal — Apple Silicon & Intel)
+            1. Download **`ezirl-${{ needs.version.outputs.version }}-macos-universal.zip`** and unzip it
+            2. Move `ezirl.plugin` into `~/Library/Application Support/obs-studio/plugins/`
+            3. The plugin is **not notarized**, so clear the download quarantine flag:
+               ```
+               xattr -dr com.apple.quarantine ~/Library/Application\ Support/obs-studio/plugins/ezirl.plugin
+               ```
+            4. Restart OBS
+
             ### Linux
-            1. Download **`easy-irl-stream-${{ steps.version.outputs.version }}-linux-x86_64.tar.gz`**
+            1. Download **`ezirl-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz`**
             2. Extract to `/usr/lib/obs-plugins/` and `/usr/share/obs/obs-plugins/`
             3. Restart OBS
           files: |
-            artifacts/windows-release/*
-            artifacts/linux-release/*
+            artifacts/*/*
