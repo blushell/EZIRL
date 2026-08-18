@@ -4,6 +4,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#ifndef _WIN32
+#include <errno.h>
+#endif
 
 #define PLUGIN_NAME "EZIRL"
 

@@ -241,16 +241,19 @@ jobs:
             # $1 = mounted volume, $2 = find pattern. Mach-O only, so the
             # framework's symlinks and stub headers are skipped.
             # awk, not head: head would close the pipe early and trip pipefail.
+            # `case`, not `file | grep -q`: grep -q can SIGPIPE the writer,
+            # which pipefail would then report as a non-match.
             # `|| true` so a miss falls through to the diagnostic below
             # instead of being killed by `set -e` mid-substitution.
             find "$1/OBS.app/Contents" -type f -name "$2" \
-              -exec sh -c 'file -b "$1" | grep -q "Mach-O"' _ {} \; -print \
-              | awk 'NR==1' || true
+              -exec sh -c 'case "$(file -b "$1")" in *Mach-O*) exit 0;; esac; exit 1' _ {} \; \
+              -print | awk 'NR==1' || true
           }
 
           extract() {
             # $1 = output name (spelled as CMake's find_library expects)
             # $2 = find pattern to locate it inside OBS.app
+            # $3 = optional install-name override
             apple=$(find_lib /Volumes/obs-Apple "$2")
             intel=$(find_lib /Volumes/obs-Intel "$2")
             if [ -z "$apple" ] || [ -z "$intel" ]; then
@@ -260,9 +263,30 @@ jobs:
               ls -la /Volumes/obs-Apple/OBS.app/Contents/Frameworks >&2 || true
               exit 1
             fi
-            lipo -create "$apple" "$intel" -output "deps/obs-libs/$1"
-            echo "$1: archs=$(lipo -archs "deps/obs-libs/$1")" \
-                 "install_name=$(otool -D "$apple" | tail -1)"
+            out="deps/obs-libs/$1"
+            # OBS compiles its own libraries per-arch, so those need merging.
+            # The prebuilt obs-deps dylibs it bundles (FFmpeg et al) are
+            # already universal in both DMGs — merging them would fail with
+            # "have the same architectures".
+            archs=" $(lipo -archs "$apple") "
+            case "$archs" in
+              *" arm64 "*)
+                case "$archs" in
+                  *" x86_64 "*) fat=1 ;;
+                  *)            fat=0 ;;
+                esac ;;
+              *) fat=0 ;;
+            esac
+            if [ "$fat" = 1 ]; then
+              cp "$apple" "$out"
+            else
+              lipo -create "$apple" "$intel" -output "$out"
+            fi
+            if [ -n "${3:-}" ]; then
+              install_name_tool -id "$3" "$out"
+            fi
+            echo "$1: archs=$(lipo -archs "$out")" \
+                 "install_name=$(otool -D "$out" | tail -1)"
           }
 
           extract libobs.dylib "libobs"
@@ -275,11 +299,11 @@ jobs:
 
           # Take FFmpeg from OBS too, not from obs-deps. OBS ships these
           # version-stripped (libavcodec.dylib, not libavcodec.62.dylib), so
-          # linking the obs-deps copies would bake in an @rpath install name
-          # that resolves to nothing at load time. Linking the exact binaries
-          # OBS itself loads makes resolution correct by construction.
+          # an install name carrying the soversion would resolve to nothing at
+          # load time. Pin the id to the name OBS actually ships, so whatever
+          # the bundled copy claims, our plugin records a path that exists.
           for av in avcodec avformat avutil swresample swscale; do
-            extract "lib$av.dylib" "lib$av.dylib"
+            extract "lib$av.dylib" "lib$av.dylib" "@rpath/lib$av.dylib"
           done
 
           hdiutil detach /Volumes/obs-Apple
