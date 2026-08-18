@@ -248,21 +248,38 @@ jobs:
               | awk 'NR==1' || true
           }
 
-          for lib in libobs libobs-frontend-api; do
-            case "$lib" in
-              libobs) pattern="libobs" ;;
-              *)      pattern="$lib*.dylib" ;;
-            esac
-            apple=$(find_lib /Volumes/obs-Apple "$pattern")
-            intel=$(find_lib /Volumes/obs-Intel "$pattern")
+          extract() {
+            # $1 = output name (spelled as CMake's find_library expects)
+            # $2 = find pattern to locate it inside OBS.app
+            apple=$(find_lib /Volumes/obs-Apple "$2")
+            intel=$(find_lib /Volumes/obs-Intel "$2")
             if [ -z "$apple" ] || [ -z "$intel" ]; then
-              echo "Could not locate $lib in one of the DMGs (apple='$apple' intel='$intel')" >&2
+              echo "Could not locate $1 (pattern '$2') in one of the DMGs" \
+                   "(apple='$apple' intel='$intel')" >&2
               echo "--- Contents of OBS.app/Contents/Frameworks ---" >&2
               ls -la /Volumes/obs-Apple/OBS.app/Contents/Frameworks >&2 || true
               exit 1
             fi
-            lipo -create "$apple" "$intel" -output "deps/obs-libs/$lib.dylib"
-            echo "$lib.dylib -> $(lipo -archs "deps/obs-libs/$lib.dylib")"
+            lipo -create "$apple" "$intel" -output "deps/obs-libs/$1"
+            echo "$1: archs=$(lipo -archs "deps/obs-libs/$1")" \
+                 "install_name=$(otool -D "$apple" | tail -1)"
+          }
+
+          extract libobs.dylib "libobs"
+
+          # OBS ships the frontend api WITHOUT the lib prefix, as
+          # obs-frontend-api.dylib; libobs-frontend-api.1.dylib is just a
+          # symlink to it, which -type f skips. Match either spelling, but
+          # write it out prefixed so find_library(obs-frontend-api) finds it.
+          extract libobs-frontend-api.dylib "*obs-frontend-api*.dylib"
+
+          # Take FFmpeg from OBS too, not from obs-deps. OBS ships these
+          # version-stripped (libavcodec.dylib, not libavcodec.62.dylib), so
+          # linking the obs-deps copies would bake in an @rpath install name
+          # that resolves to nothing at load time. Linking the exact binaries
+          # OBS itself loads makes resolution correct by construction.
+          for av in avcodec avformat avutil swresample swscale; do
+            extract "lib$av.dylib" "lib$av.dylib"
           done
 
           hdiutil detach /Volumes/obs-Apple

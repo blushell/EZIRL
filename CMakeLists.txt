@@ -112,30 +112,28 @@ elseif(APPLE)
     #  copies OBS already loads at runtime.
     # ================================================================
     set(OBS_SOURCE_DIR "" CACHE PATH "Path to obs-studio source tree (for headers)")
-    set(OBS_LIB_DIR    "" CACHE PATH "Path to OBS dylibs extracted from OBS.app")
-    set(FFMPEG_DIR     "" CACHE PATH "Path to macos-deps (include + lib)")
+    set(OBS_LIB_DIR    "" CACHE PATH "Path to dylibs extracted from OBS.app")
+    set(FFMPEG_DIR     "" CACHE PATH "Path to macos-deps (headers only)")
 
     find_library(OBS_LIB obs
         PATHS "${OBS_LIB_DIR}" REQUIRED NO_DEFAULT_PATH)
     find_library(OBS_FRONTEND_LIB obs-frontend-api
         PATHS "${OBS_LIB_DIR}" REQUIRED NO_DEFAULT_PATH)
 
+    # FFmpeg comes out of OBS.app as well: OBS ships version-stripped dylibs,
+    # so only its own copies carry install names that resolve at load time.
+    # obs-deps supplies the matching headers.
     foreach(_av avformat avcodec avutil swscale swresample)
         find_library(FFMPEG_${_av}_LIB ${_av}
-            PATHS "${FFMPEG_DIR}/lib" REQUIRED NO_DEFAULT_PATH)
+            PATHS "${OBS_LIB_DIR}" REQUIRED NO_DEFAULT_PATH)
         list(APPEND _FFMPEG_LIBS "${FFMPEG_${_av}_LIB}")
     endforeach()
 
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
-    # Prefer the obs-deps curl (same one OBS loads), fall back to the SDK.
-    find_library(CURL_LIB curl PATHS "${FFMPEG_DIR}/lib" NO_DEFAULT_PATH)
-    if(CURL_LIB)
-        set(_CURL_TARGET "${CURL_LIB}")
-    else()
-        find_package(CURL REQUIRED)
-        set(_CURL_TARGET CURL::libcurl)
-    endif()
+    # Neither OBS nor obs-deps ships libcurl on macOS, so use the system one.
+    # Its install name is absolute, so it always resolves at load time.
+    find_package(CURL REQUIRED)
 
     target_include_directories(ezirl PRIVATE
         "${OBS_SOURCE_DIR}/libobs"
@@ -150,7 +148,7 @@ elseif(APPLE)
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets
-        "${_CURL_TARGET}"
+        CURL::libcurl
     )
 
     # OBS loads plugins as .plugin bundles from
