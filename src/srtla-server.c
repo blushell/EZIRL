@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-#define PLUGIN_NAME "Easy IRL Stream"
+#define PLUGIN_NAME "EZIRL"
 
 #define SRTLA_REG_PKT_SIZE (2 + SRTLA_GROUP_ID_LEN)
 
@@ -383,7 +383,7 @@ static void *srtla_thread_func(void *arg)
 {
 	struct srtla_state *state = arg;
 
-	os_set_thread_name("easy-irl-srtla");
+	os_set_thread_name("ezirl-srtla");
 
 	state->listen_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (state->listen_sock == SRTLA_INVALID_SOCKET) {

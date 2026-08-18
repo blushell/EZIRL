@@ -77,7 +77,7 @@ static void *ingest_thread_func(void *arg)
 {
 	struct irl_source_data *data = arg;
 
-	os_set_thread_name("easy-irl-ingest");
+	os_set_thread_name("ezirl-ingest");
 
 	/* Update DuckDNS on startup */
 	pthread_mutex_lock(&data->mutex);
@@ -126,13 +126,21 @@ static void *ingest_thread_func(void *arg)
 			av_dict_set(&opts, "listen", "1", 0);
 		av_dict_set(&opts, "rw_timeout", "5000000", 0);
 
-		/* Live ingest: never trade latency for smoothness, and keep
-		 * stream probing short so connect and reconnect are fast. */
-		av_dict_set(&opts, "fflags", "nobuffer", 0);
-		av_dict_set(&opts, "flags", "low_delay", 0);
-		av_dict_set(&opts, "max_delay", "0", 0);
+		/* Keep stream probing short so connect and reconnect are
+		 * fast, whichever latency mode is in use. */
 		av_dict_set(&opts, "probesize", "500000", 0);
 		av_dict_set(&opts, "analyzeduration", "500000", 0);
+
+		/* Zero-buffer demuxing is the whole point of low latency mode.
+		 * With it off the user has asked for smoothness over delay, so
+		 * leave ffmpeg its own jitter buffer as well -- handing OBS a
+		 * buffer while the demuxer still runs dry only fixes half the
+		 * stutter on a jittery mobile link. */
+		if (data->low_latency) {
+			av_dict_set(&opts, "fflags", "nobuffer", 0);
+			av_dict_set(&opts, "flags", "low_delay", 0);
+			av_dict_set(&opts, "max_delay", "0", 0);
+		}
 
 		int ret = avformat_open_input(&fmt_ctx, url, NULL, &opts);
 		av_dict_free(&opts);

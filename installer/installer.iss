@@ -2,9 +2,9 @@
   #define MyAppVersion "dev"
 #endif
 
-#define MyAppName "Easy IRL Stream"
-#define MyAppPublisher "Easy IRL Stream"
-#define MyAppURL "https://github.com/nils-kt/Easy-IRL-Stream"
+#define MyAppName "EZIRL"
+#define MyAppPublisher "EZIRL"
+#define MyAppURL "https://github.com/blushell/EZIRL"
 
 [Setup]
 AppId={{B5E8A3D1-C7F2-4A96-9E5D-1F3B8A6C0D4E}
@@ -16,7 +16,7 @@ DefaultDirName={code:GetOBSDir}
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 OutputDir=release
-OutputBaseFilename=easy-irl-stream-{#MyAppVersion}-windows-installer
+OutputBaseFilename=ezirl-{#MyAppVersion}-windows-installer
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -31,10 +31,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
 [Files]
-Source: "build\easy-irl-stream.dll"; DestDir: "{app}\obs-plugins\64bit"; Flags: ignoreversion
+Source: "build\ezirl.dll"; DestDir: "{app}\obs-plugins\64bit"; Flags: ignoreversion
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\data\obs-plugins\easy-irl-stream"
+Type: filesandordirs; Name: "{app}\data\obs-plugins\ezirl"
 
 [Messages]
 english.WelcomeLabel2=This will install the {#MyAppName} plugin for OBS Studio.%n%nPlease close OBS Studio before continuing.

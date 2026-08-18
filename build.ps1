@@ -8,14 +8,15 @@ if (-not $vsPath) { throw "Visual Studio not found" }
 Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vsPath -DevCmdArguments "-arch=x64 -host_arch=x64" -SkipAutomaticLocation
 
-$OBS_BIN    = "C:\Program Files\obs-studio\bin\64bit"
+$OBS_BIN    = "C:\Program Files\obs-golf\bin\64bit"
 $DEPS_DIR   = "$ROOT\deps"
 $OBS_SRC    = "$DEPS_DIR\obs-studio"
 $OBS_DEPS   = "$DEPS_DIR\obs-deps"
 $QT6_DIR    = "$DEPS_DIR\qt6"
 $OBS_LIBS   = "$DEPS_DIR\obs-libs"
 $BUILD_DIR  = "$ROOT\build"
-$OBS_VERSION = "32.1.0"
+$OBS_VERSION = "32.2.1"
+$DEPS_VERSION = "2026-07-15"
 
 # --- 1. OBS headers (sparse clone) ---
 if (-not (Test-Path "$OBS_SRC\libobs\obs-module.h")) {
@@ -44,7 +45,7 @@ $depsZip = "$DEPS_DIR\windows-deps-x64.zip"
 if (-not (Test-Path "$OBS_DEPS\lib\avformat.lib")) {
     Write-Host "[2/5] Downloading OBS deps..."
     New-Item -ItemType Directory -Force -Path $DEPS_DIR | Out-Null
-    $depsUrl = "https://github.com/obsproject/obs-deps/releases/download/2025-08-23/windows-deps-2025-08-23-x64.zip"
+    $depsUrl = "https://github.com/obsproject/obs-deps/releases/download/$DEPS_VERSION/windows-deps-$DEPS_VERSION-x64.zip"
     Invoke-WebRequest -Uri $depsUrl -OutFile $depsZip -UseBasicParsing
     Expand-Archive -Path $depsZip -DestinationPath $OBS_DEPS -Force
 } else {
@@ -56,7 +57,7 @@ $qt6Zip = "$DEPS_DIR\windows-deps-qt6-x64.zip"
 if (-not (Test-Path "$QT6_DIR\include\QtWidgets")) {
     Write-Host "[3/5] Downloading Qt6 deps..."
     New-Item -ItemType Directory -Force -Path $QT6_DIR | Out-Null
-    $qt6Url = "https://github.com/obsproject/obs-deps/releases/download/2025-08-23/windows-deps-qt6-2025-08-23-x64.zip"
+    $qt6Url = "https://github.com/obsproject/obs-deps/releases/download/$DEPS_VERSION/windows-deps-qt6-$DEPS_VERSION-x64.zip"
     Invoke-WebRequest -Uri $qt6Url -OutFile $qt6Zip -UseBasicParsing
     Expand-Archive -Path $qt6Zip -DestinationPath $QT6_DIR -Force
     Write-Host "  Qt6 deps downloaded."
@@ -104,11 +105,11 @@ cmake -S $ROOT -B $BUILD_DIR -G "Ninja" `
 
 cmake --build $BUILD_DIR --config RelWithDebInfo
 
-$dll = "$BUILD_DIR\easy-irl-stream.dll"
+$dll = "$BUILD_DIR\ezirl.dll"
 if (Test-Path $dll) {
     $size = [math]::Round((Get-Item $dll).Length / 1KB, 1)
     Write-Host ""
-    Write-Host "BUILD SUCCESSFUL: easy-irl-stream.dll ($size KB)" -ForegroundColor Green
+    Write-Host "BUILD SUCCESSFUL: ezirl.dll ($size KB)" -ForegroundColor Green
     Write-Host "Output: $dll"
 } else {
     Write-Host "BUILD FAILED" -ForegroundColor Red

@@ -1,4 +1,4 @@
-# Easy IRL Stream
+# EZIRL
 
 OBS Studio plugin for IRL streamers. Receives an RTMP or SRT stream directly in OBS and automatically reacts to connection events.
 
@@ -15,12 +15,12 @@ OBS Studio plugin for IRL streamers. Receives an RTMP or SRT stream directly in 
 
 ## Setup
 
-Add an **Easy IRL Stream** source to a scene and configure it in its properties:
+Add an **EZIRL** source to a scene and configure it in its properties:
 protocol (RTMP/SRT), port, stream key, disconnect and low-bitrate actions,
 SRTLA, DuckDNS and webhooks.
 
 Port forwarding help and your local/external IP are available via
-*Tools → Easy IRL Stream - Help* or the **Open Help & Network Info** button in
+*Tools → EZIRL - Help* or the **Open Help & Network Info** button in
 the source properties.
 
 ## License

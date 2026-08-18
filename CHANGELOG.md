@@ -1,4 +1,4 @@
-# Easy IRL Stream
+# EZIRL
 
 ## Unreleased — Local Settings
 

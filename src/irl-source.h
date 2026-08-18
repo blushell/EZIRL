@@ -17,8 +17,8 @@
 
 #include "srtla-server.h"
 
-#define PLUGIN_NAME "Easy IRL Stream"
-#define SOURCE_ID   "easy_irl_stream_source"
+#define PLUGIN_NAME "EZIRL"
+#define SOURCE_ID   "ezirl_source"
 
 #include "debug-log.h"
 

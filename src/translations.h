@@ -10,7 +10,7 @@ static inline int tr_is_de(void)
 
 static inline const char *tr_source_name(void)
 {
-	return "Easy IRL Stream";
+	return "EZIRL";
 }
 
 /* ---- Connection ---- */
@@ -318,11 +318,11 @@ static inline const char *tr_help_button(void)
 
 static inline const char *tr_tools_menu_help(void)
 {
-	return tr_is_de() ? "Easy IRL Stream - Hilfe"
-			  : "Easy IRL Stream - Help";
+	return tr_is_de() ? "EZIRL - Hilfe"
+			  : "EZIRL - Help";
 }
 
 static inline const char *tr_tools_menu_stats(void)
 {
-	return "Easy IRL Stream - Stream Monitor";
+	return "EZIRL - Stream Monitor";
 }

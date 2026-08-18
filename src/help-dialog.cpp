@@ -58,7 +58,7 @@ struct HelpStrings {
 };
 
 static const HelpStrings LANG_DE = {
-	"Easy IRL Stream",
+	"EZIRL",
 	"Deine Netzwerk-Informationen",
 	"Lokale IP (im gleichen WLAN)",
 	"Externe IP (f&uuml;r Mobilfunk / unterwegs)",
@@ -135,11 +135,11 @@ static const HelpStrings LANG_DE = {
 	"<b>Standard-Ports:</b> SRTLA = UDP <code>5000</code>, SRT = UDP <code>9000</code><br>"
 	"<b>Wichtig:</b> In Moblin den <b>SRTLA-Port</b> (5000) angeben, nicht den SRT-Port (9000)!",
 	"rtmp://meinstream.duckdns.org:1935/live",
-	"Easy IRL Stream \xe2\x80\x94 Hilfe & FAQ",
+	"EZIRL \xe2\x80\x94 Hilfe & FAQ",
 };
 
 static const HelpStrings LANG_EN = {
-	"Easy IRL Stream",
+	"EZIRL",
 	"Your Network Information",
 	"Local IP (same WiFi network)",
 	"External IP (for mobile / remote)",
@@ -214,7 +214,7 @@ static const HelpStrings LANG_EN = {
 	"<b>Default ports:</b> SRTLA = UDP <code>5000</code>, SRT = UDP <code>9000</code><br>"
 	"<b>Important:</b> In Moblin, enter the <b>SRTLA port</b> (5000), not the SRT port (9000)!",
 	"rtmp://mystream.duckdns.org:1935/live",
-	"Easy IRL Stream \xe2\x80\x94 Help & FAQ",
+	"EZIRL \xe2\x80\x94 Help & FAQ",
 };
 
 static QString build_html(const char *local_ip, const char *external_ip,

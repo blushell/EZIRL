@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
-project(easy-irl-stream VERSION 1.1.4 LANGUAGES C CXX)
+project(ezirl VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -13,7 +13,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # --- Plugin sources ---
-add_library(easy-irl-stream MODULE
+add_library(ezirl MODULE
     src/plugin-main.c
     src/irl-source.c
     src/ingest-thread.c
@@ -57,7 +57,7 @@ if(WIN32)
         )
     endforeach()
 
-    target_include_directories(easy-irl-stream PRIVATE
+    target_include_directories(ezirl PRIVATE
         "${OBS_SOURCE_DIR}/libobs"
         "${OBS_SOURCE_DIR}/frontend/api"
         "${OBS_SOURCE_DIR}/deps/w32-pthreads"
@@ -68,7 +68,7 @@ if(WIN32)
         "${QT6_DIR}/include/QtWidgets"
     )
 
-    target_link_libraries(easy-irl-stream
+    target_link_libraries(ezirl
         obs_lib
         obs_frontend
         w32_pthreads
@@ -86,8 +86,8 @@ if(WIN32)
         "${FFMPEG_DIR}/lib/libcurl_imp.lib"
     )
 
-    target_compile_definitions(easy-irl-stream PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_compile_options(easy-irl-stream PRIVATE /Zc:__cplusplus /permissive- /utf-8)
+    target_compile_definitions(ezirl PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(ezirl PRIVATE /Zc:__cplusplus /permissive- /utf-8)
 
 else()
     # ================================================================
@@ -127,11 +127,11 @@ else()
     set(OBS_FRONTEND_INCLUDE_DIR "" CACHE PATH
         "Path to obs-frontend-api headers (frontend/api)")
     if(OBS_FRONTEND_INCLUDE_DIR)
-        target_include_directories(easy-irl-stream PRIVATE
+        target_include_directories(ezirl PRIVATE
             "${OBS_FRONTEND_INCLUDE_DIR}")
     endif()
 
-    target_link_libraries(easy-irl-stream
+    target_link_libraries(ezirl
         PkgConfig::LIBOBS
         ${_OBS_FRONTEND_TARGET}
         PkgConfig::AVFORMAT
@@ -148,7 +148,7 @@ else()
 
     # Install targets
     include(GNUInstallDirs)
-    install(TARGETS easy-irl-stream
+    install(TARGETS ezirl
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/obs-plugins")
 endif()
 
@@ -160,9 +160,9 @@ endif()
 
 option(DEBUG_BUILD "Debug build: enable verbose plugin logging" OFF)
 
-target_compile_definitions(easy-irl-stream PRIVATE
+target_compile_definitions(ezirl PRIVATE
     PLUGIN_VERSION="${_PLUGIN_VER}"
     $<$<BOOL:${DEBUG_BUILD}>:DEBUG_BUILD>
 )
 
-set_target_properties(easy-irl-stream PROPERTIES PREFIX "")
+set_target_properties(ezirl PROPERTIES PREFIX "")

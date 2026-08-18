@@ -128,7 +128,7 @@ static void fire_low_quality_actions(struct irl_source_data *data)
 	char *cmd = data->custom_command ? bstrdup(data->custom_command)
 					 : NULL;
 	const char *src_name = obs_source_get_name(data->source);
-	char *src_copy = bstrdup(src_name ? src_name : "Easy IRL Stream");
+	char *src_copy = bstrdup(src_name ? src_name : "EZIRL");
 	pthread_mutex_unlock(&data->mutex);
 
 	dbg_log(LOG_DEBUG, "[%s] Low quality detected (%lld kbps)", PLUGIN_NAME,
@@ -165,7 +165,7 @@ static void fire_quality_recovered_actions(struct irl_source_data *data)
 				: NULL;
 	char *webhook = data->webhook_url ? bstrdup(data->webhook_url) : NULL;
 	const char *src_name = obs_source_get_name(data->source);
-	char *src_copy = bstrdup(src_name ? src_name : "Easy IRL Stream");
+	char *src_copy = bstrdup(src_name ? src_name : "EZIRL");
 	pthread_mutex_unlock(&data->mutex);
 
 	dbg_log(LOG_DEBUG, "[%s] Quality recovered (%lld kbps)", PLUGIN_NAME,
@@ -207,7 +207,7 @@ static void fire_disconnect_actions(struct irl_source_data *data)
 	char *cmd = data->custom_command ? bstrdup(data->custom_command)
 					 : NULL;
 	const char *src_name = obs_source_get_name(data->source);
-	char *src_copy = bstrdup(src_name ? src_name : "Easy IRL Stream");
+	char *src_copy = bstrdup(src_name ? src_name : "EZIRL");
 	pthread_mutex_unlock(&data->mutex);
 
 	dbg_log(LOG_DEBUG, "[%s] Firing disconnect actions", PLUGIN_NAME);
@@ -246,7 +246,7 @@ static void fire_reconnect_actions(struct irl_source_data *data)
 	char *cmd = data->custom_command ? bstrdup(data->custom_command)
 					 : NULL;
 	const char *src_name = obs_source_get_name(data->source);
-	char *src_copy = bstrdup(src_name ? src_name : "Easy IRL Stream");
+	char *src_copy = bstrdup(src_name ? src_name : "EZIRL");
 	pthread_mutex_unlock(&data->mutex);
 
 	dbg_log(LOG_DEBUG, "[%s] Firing reconnect actions", PLUGIN_NAME);

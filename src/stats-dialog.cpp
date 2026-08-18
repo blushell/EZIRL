@@ -9,6 +9,8 @@
 #include <QTimer>
 #include <QFont>
 #include <QPalette>
+#include <QApplication>
+#include <QShowEvent>
 
 #include <obs-frontend-api.h>
 #include <util/platform.h>
@@ -90,6 +92,7 @@ private:
 	/* setStyleSheet re-parses the QSS and re-polishes the widget every
 	 * call, so only touch it when the colour actually changes */
 	int m_dotState = -1;
+	bool m_fontsApplied = false;
 
 	void setDotState(int state)
 	{
@@ -206,6 +209,53 @@ private:
 		root->addWidget(m_ipLine);
 
 		root->addStretch();
+	}
+
+	/* The OBS theme carries a blanket `QWidget { font-size; font-family }`
+	 * rule, and a style sheet always beats setFont(), so the sizes chosen
+	 * in buildUI() get thrown away. A style sheet set on the widget itself
+	 * does outrank the application one, so re-assert the fonts that way --
+	 * and only once the theme has been applied, since buildUI() runs
+	 * before the widget is ever polished. */
+	void applyFonts()
+	{
+		qreal base = font().pointSizeF();
+		if (base <= 0.0)
+			base = QApplication::font().pointSizeF();
+		if (base <= 0.0)
+			base = 9.0;
+
+		QString dim = palette()
+				      .color(QPalette::PlaceholderText)
+				      .name();
+		QString acc = palette().color(QPalette::Highlight).name();
+
+		auto pt = [](qreal v) { return QString::number(v, 'f', 1); };
+
+		m_status->setStyleSheet(
+			QString("QLabel{font-size:%1pt;font-weight:bold}")
+				.arg(pt(base + 1)));
+
+		for (int c = 0; c < 4; c++) {
+			m_lbls[c]->setStyleSheet(
+				QString("QLabel{color:%1;font-size:%2pt;"
+					"font-weight:bold}")
+					.arg(dim, pt(base - 1.5)));
+			m_vals[c]->setStyleSheet(
+				QString("QLabel{color:%1;font-size:%2pt;"
+					"font-weight:bold;font-family:"
+					"'Consolas','Cascadia Mono',monospace}")
+					.arg(acc, pt(base + 2)));
+		}
+
+		QString info = QString("QLabel{font-size:%1pt}")
+				       .arg(pt(base - 0.5));
+		QString infoDim = QString("QLabel{color:%1;font-size:%2pt}")
+					  .arg(dim, pt(base - 0.5));
+		m_videoLine->setStyleSheet(info);
+		m_audioLine->setStyleSheet(info);
+		m_serverLine->setStyleSheet(infoDim);
+		m_ipLine->setStyleSheet(infoDim);
 	}
 
 	void refresh()
@@ -332,6 +382,16 @@ private:
 		m_prevFrames = 0;
 		m_prevTime = 0;
 	}
+
+protected:
+	void showEvent(QShowEvent *e) override
+	{
+		QWidget::showEvent(e);
+		if (!m_fontsApplied) {
+			m_fontsApplied = true;
+			applyFonts();
+		}
+	}
 };
 
 /* ---- dock registration ---- */
@@ -339,7 +399,7 @@ private:
 /* Registering through the frontend rather than constructing our own
  * QDockWidget is what gets the monitor into View -> Docks and makes its
  * position and visibility survive an OBS restart. */
-#define STATS_DOCK_ID "easy_irl_stream_monitor"
+#define STATS_DOCK_ID "ezirl_monitor"
 
 static bool g_dock_registered = false;
 
@@ -367,7 +427,7 @@ extern "C" void stats_dock_register(const char *locale)
 
 	/* OBS takes ownership of the widget and wraps it in its own dock */
 	g_dock_registered = obs_frontend_add_dock_by_id(
-		STATS_DOCK_ID, "Easy IRL Stream \u2014 Monitor", widget);
+		STATS_DOCK_ID, "EZIRL \u2014 Monitor", widget);
 
 	if (!g_dock_registered)
 		delete widget;

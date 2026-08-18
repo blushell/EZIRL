@@ -3,7 +3,7 @@
 #include <obs-module.h>
 
 #ifndef PLUGIN_NAME
-#define PLUGIN_NAME "Easy IRL Stream"
+#define PLUGIN_NAME "EZIRL"
 #endif
 
 #ifdef DEBUG_BUILD
