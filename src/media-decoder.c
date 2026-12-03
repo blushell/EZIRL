@@ -5,10 +5,52 @@
  * far outside its async queue window. */
 #define TS_JUMP_THRESHOLD_NS (10LL * 1000000000LL)
 
+/* Enough to cover a stream that appears late; past this the stream is one we
+ * can't open at all and retrying per packet would just burn CPU. */
+#define AUDIO_OPEN_MAX_TRIES 3
+
+/* Split out of decoder_open because the audio stream is not always there when
+ * we probe -- see the late pickup in decoder_decode_packet. */
+static bool open_audio_stream(struct irl_source_data *data, unsigned idx)
+{
+	AVCodecParameters *par = data->fmt_ctx->streams[idx]->codecpar;
+
+	const AVCodec *codec = avcodec_find_decoder(par->codec_id);
+	if (!codec) {
+		dbg_log(LOG_WARNING, "[%s] No decoder for audio codec %d",
+		     PLUGIN_NAME, par->codec_id);
+		return false;
+	}
+
+	AVCodecContext *ctx = avcodec_alloc_context3(codec);
+	if (!ctx)
+		return false;
+
+	avcodec_parameters_to_context(ctx, par);
+	ctx->thread_count = 1;
+
+	if (avcodec_open2(ctx, codec, NULL) < 0) {
+		dbg_log(LOG_WARNING, "[%s] Failed to open audio decoder %s",
+		     PLUGIN_NAME, codec->name);
+		avcodec_free_context(&ctx);
+		return false;
+	}
+
+	data->audio_dec_ctx = ctx;
+	data->audio_stream_idx = (int)idx;
+	snprintf(data->stats_audio_codec, sizeof(data->stats_audio_codec), "%s",
+		 codec->name);
+	data->stats_audio_sample_rate = par->sample_rate;
+	dbg_log(LOG_DEBUG, "[%s] Audio stream #%u: %s %dHz", PLUGIN_NAME, idx,
+	     codec->name, par->sample_rate);
+	return true;
+}
+
 bool decoder_open(struct irl_source_data *data)
 {
 	data->video_stream_idx = -1;
 	data->audio_stream_idx = -1;
+	data->audio_open_tries = 0;
 
 	for (unsigned i = 0; i < data->fmt_ctx->nb_streams; i++) {
 		AVCodecParameters *par = data->fmt_ctx->streams[i]->codecpar;
@@ -58,33 +100,7 @@ bool decoder_open(struct irl_source_data *data)
 		     par->height, cores);
 		} else if (par->codec_type == AVMEDIA_TYPE_AUDIO &&
 			   data->audio_stream_idx < 0) {
-			const AVCodec *codec =
-				avcodec_find_decoder(par->codec_id);
-			if (!codec)
-				continue;
-
-			AVCodecContext *ctx = avcodec_alloc_context3(codec);
-			if (!ctx)
-				continue;
-
-			avcodec_parameters_to_context(ctx, par);
-			ctx->thread_count = 1;
-
-			if (avcodec_open2(ctx, codec, NULL) < 0) {
-				avcodec_free_context(&ctx);
-				continue;
-			}
-
-		data->audio_dec_ctx = ctx;
-		data->audio_stream_idx = (int)i;
-		snprintf(data->stats_audio_codec,
-			 sizeof(data->stats_audio_codec), "%s",
-			 codec->name);
-		data->stats_audio_sample_rate = par->sample_rate;
-		dbg_log(LOG_DEBUG,
-		     "[%s] Audio stream #%u: %s %dHz",
-		     PLUGIN_NAME, i, codec->name,
-		     par->sample_rate);
+			open_audio_stream(data, i);
 		}
 	}
 
@@ -92,6 +108,11 @@ bool decoder_open(struct irl_source_data *data)
 		dbg_log(LOG_WARNING, "[%s] No video stream found", PLUGIN_NAME);
 		return false;
 	}
+
+	if (data->audio_stream_idx < 0)
+		dbg_log(LOG_WARNING,
+		     "[%s] No audio stream at probe time; waiting for the first audio packet",
+		     PLUGIN_NAME);
 
 	/* Allocated once per connection so the packet loop allocates nothing */
 	if (!data->dec_video_frame)
@@ -145,6 +166,7 @@ void decoder_close(struct irl_source_data *data)
 
 	data->video_stream_idx = -1;
 	data->audio_stream_idx = -1;
+	data->audio_open_tries = 0;
 	data->sws_width = 0;
 	data->sws_height = 0;
 	data->sws_src_range = 0;
@@ -483,8 +505,35 @@ static void output_audio_frame(struct irl_source_data *data, AVFrame *frame)
 	obs_source_output_audio(data->source, &obs_audio);
 }
 
+/* FLV/RTMP creates a stream the first time it sees a tag of that type, and the
+ * probe window is deliberately short (plus nobuffer in low latency mode), so
+ * the audio stream regularly turns up only once packets are already flowing.
+ * Without this the source stays silent for the whole session. */
+static void try_late_audio_open(struct irl_source_data *data, int stream_idx)
+{
+	if (data->audio_stream_idx >= 0 || !data->fmt_ctx ||
+	    data->audio_open_tries >= AUDIO_OPEN_MAX_TRIES)
+		return;
+
+	if (stream_idx < 0 || stream_idx >= (int)data->fmt_ctx->nb_streams)
+		return;
+
+	if (data->fmt_ctx->streams[stream_idx]->codecpar->codec_type !=
+	    AVMEDIA_TYPE_AUDIO)
+		return;
+
+	data->audio_open_tries++;
+
+	if (open_audio_stream(data, (unsigned)stream_idx))
+		dbg_log(LOG_INFO,
+		     "[%s] Audio stream #%d appeared after the probe window",
+		     PLUGIN_NAME, stream_idx);
+}
+
 bool decoder_decode_packet(struct irl_source_data *data, AVPacket *pkt)
 {
+	try_late_audio_open(data, pkt->stream_index);
+
 	if (pkt->stream_index == data->video_stream_idx &&
 	    data->video_dec_ctx && data->dec_video_frame) {
 		int send_ret =

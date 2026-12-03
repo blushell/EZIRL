@@ -154,6 +154,11 @@ struct irl_source_data {
 	int dec_vid_pkt_count;
 	int dec_vid_frame_count;
 
+	/* RTMP/FLV only creates a stream once its first tag arrives, so audio
+	 * can show up after the probe window closed. Retries are capped so a
+	 * stream we genuinely can't decode isn't re-probed on every packet. */
+	int audio_open_tries;
+
 	/* Stats (written by ingest thread, read by UI) */
 	char stats_video_codec[32];
 	char stats_audio_codec[32];
