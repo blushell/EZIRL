@@ -296,7 +296,9 @@ static void apply_color_params(struct irl_source_data *data,
 	    data->cached_obs_fmt != obs_fmt ||
 	    data->cached_full_range != full_range) {
 		video_format_get_parameters_for_format(
-			cs, obs_fmt, full_range, data->cached_color_matrix,
+			cs,
+			full_range ? VIDEO_RANGE_FULL : VIDEO_RANGE_PARTIAL,
+			obs_fmt, data->cached_color_matrix,
 			data->cached_color_range_min,
 			data->cached_color_range_max);
 		data->cached_cs = cs;

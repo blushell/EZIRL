@@ -529,6 +529,7 @@ static void *srtla_thread_func(void *arg)
 #else
 						int fwd_err = errno;
 #endif
+						(void)fwd_err; /* only logged in debug builds */
 						dbg_log(LOG_WARNING,
 							"[%s] SRTLA: forward failed (err=%d)",
 							PLUGIN_NAME, fwd_err);
