@@ -25,6 +25,7 @@
 #include "webhook.h"
 
 OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE("ezirl", "en-US")
 
 /* ---- IP detection (global) ---- */
 
@@ -290,14 +291,13 @@ static void *ip_detect_thread(void *arg)
 static void tools_menu_cb(void *private_data)
 {
 	UNUSED_PARAMETER(private_data);
-	help_dialog_show(g_local_ip, g_external_ip, PLUGIN_VERSION,
-			 obs_get_locale());
+	help_dialog_show(g_local_ip, g_external_ip, PLUGIN_VERSION);
 }
 
 static void tools_stats_cb(void *private_data)
 {
 	UNUSED_PARAMETER(private_data);
-	stats_dialog_show(obs_get_locale());
+	stats_dialog_show();
 }
 
 /* ---- module lifecycle ---- */
@@ -350,7 +350,7 @@ void obs_module_post_load(void)
 
 	/* Registered up front so it shows in View -> Docks and restores its
 	 * position on the next OBS start */
-	stats_dock_register(obs_get_locale());
+	stats_dock_register();
 	obs_frontend_add_event_callback(frontend_event_cb, NULL);
 
 	dbg_log(LOG_DEBUG, "[%s] Tools menu registered", PLUGIN_NAME);

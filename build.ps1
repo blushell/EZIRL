@@ -118,14 +118,26 @@ cmake -S $ROOT -B $BUILD_DIR -G "Ninja" `
     $debugFlag
 
 cmake --build $BUILD_DIR --config RelWithDebInfo
+# $ErrorActionPreference doesn't cover native tools; without this a failed
+# build would "succeed" with the previous ezirl.dll
+$buildOk = $LASTEXITCODE -eq 0
 
 $dll = "$BUILD_DIR\ezirl.dll"
-if (Test-Path $dll) {
-    $size = [math]::Round((Get-Item $dll).Length / 1KB, 1)
-    Write-Host ""
-    Write-Host "BUILD SUCCESSFUL: ezirl.dll ($size KB)" -ForegroundColor Green
-    Write-Host "Output: $dll"
-} else {
+if (-not $buildOk -or -not (Test-Path $dll)) {
     Write-Host "BUILD FAILED" -ForegroundColor Red
     exit 1
 }
+
+# OBS 33 layout, ready to copy into C:\ProgramData\obs-studio\plugins\
+$PKG_DIR = "$BUILD_DIR\package\ezirl"
+if (Test-Path $PKG_DIR) { Remove-Item -Recurse -Force $PKG_DIR }
+New-Item -ItemType Directory -Force -Path $PKG_DIR | Out-Null
+Copy-Item $dll "$PKG_DIR\"
+if (Test-Path "$BUILD_DIR\ezirl.pdb") { Copy-Item "$BUILD_DIR\ezirl.pdb" "$PKG_DIR\" }
+Copy-Item "$BUILD_DIR\data" $PKG_DIR -Recurse
+
+$size = [math]::Round((Get-Item $dll).Length / 1KB, 1)
+Write-Host ""
+Write-Host "BUILD SUCCESSFUL: ezirl.dll ($size KB)" -ForegroundColor Green
+Write-Host "Package: $PKG_DIR"
+Write-Host "Install: copy that ezirl folder into C:\ProgramData\obs-studio\plugins\"

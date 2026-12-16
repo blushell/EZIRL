@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QShowEvent>
 
+#include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <util/platform.h>
 
@@ -66,9 +67,7 @@ static const char *status_colors[] = {"#888888", "#e0a020", "#20c040",
 
 class StreamStatsWidget : public QWidget {
 public:
-	StreamStatsWidget(bool is_de, QWidget *parent = nullptr)
-		: QWidget(parent),
-		  m_de(is_de)
+	StreamStatsWidget(QWidget *parent = nullptr) : QWidget(parent)
 	{
 		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
 		buildUI();
@@ -85,7 +84,6 @@ public:
 	}
 
 private:
-	bool m_de;
 	QLabel *m_dot, *m_status;
 	QLabel *m_lbls[4], *m_vals[4];
 	QLabel *m_videoLine, *m_audioLine, *m_serverLine, *m_ipLine;
@@ -146,7 +144,7 @@ private:
 			"min-width:10px;min-height:10px}");
 		row1->addWidget(m_dot, 0, Qt::AlignVCenter);
 
-		m_status = makeLabel(m_de ? "Inaktiv" : "Idle", 1, true, "");
+		m_status = makeLabel(obs_module_text("Monitor.Idle"), 1, true, "");
 		row1->addWidget(m_status, 0, Qt::AlignVCenter);
 		row1->addStretch();
 		root->addLayout(row1);
@@ -165,9 +163,10 @@ private:
 		QFont valFont("Consolas", font().pointSize() + 2);
 		valFont.setBold(true);
 
-		QString headers[4] = {"BITRATE", "FPS",
-				      m_de ? "UPTIME" : "UPTIME",
-				      m_de ? "DATEN" : "DATA"};
+		QString headers[4] = {obs_module_text("Monitor.Bitrate"),
+				      obs_module_text("Monitor.Fps"),
+				      obs_module_text("Monitor.Uptime"),
+				      obs_module_text("Monitor.Data")};
 
 		for (int c = 0; c < 4; c++) {
 			m_lbls[c] = new QLabel(headers[c], this);
@@ -290,13 +289,12 @@ private:
 			state = 0;
 		bool conn = (state == CONN_STATE_CONNECTED);
 
-		static const char *de[] = {"Inaktiv", "Wartet\xe2\x80\xa6",
-					   "Verbunden", "Getrennt"};
-		static const char *en[] = {"Idle", "Listening\xe2\x80\xa6",
-					   "Connected", "Disconnected"};
+		static const char *keys[] = {"Monitor.Idle", "Monitor.Listening",
+					     "Monitor.Connected",
+					     "Monitor.Disconnected"};
 
 		setDotState((int)state);
-		m_status->setText(m_de ? de[state] : en[state]);
+		m_status->setText(obs_module_text(keys[state]));
 
 		/* Bitrate */
 		m_vals[0]->setText(
@@ -382,7 +380,7 @@ private:
 	void setNoSource()
 	{
 		setDotState(CONN_STATE_IDLE);
-		m_status->setText(m_de ? "Keine Quelle" : "No source");
+		m_status->setText(obs_module_text("Monitor.NoSource"));
 		for (int c = 0; c < 4; c++)
 			m_vals[c]->setText("-");
 		m_videoLine->setText("-");
@@ -427,7 +425,7 @@ static QDockWidget *find_dock()
 	return main->findChild<QDockWidget *>(QStringLiteral(STATS_DOCK_ID));
 }
 
-extern "C" void stats_dock_register(const char *locale)
+extern "C" void stats_dock_register(void)
 {
 	if (g_dock_registered)
 		return;
@@ -436,9 +434,7 @@ extern "C" void stats_dock_register(const char *locale)
 	if (!main)
 		return;
 
-	bool is_de = locale && (strncmp(locale, "de", 2) == 0);
-
-	auto *widget = new StreamStatsWidget(is_de);
+	auto *widget = new StreamStatsWidget();
 	widget->setMinimumSize(320, 190);
 
 	/* OBS takes ownership of the widget and wraps it in its own dock */
@@ -457,10 +453,10 @@ extern "C" void stats_dock_unregister(void)
 	g_dock_registered = false;
 }
 
-extern "C" void stats_dialog_show(const char *locale)
+extern "C" void stats_dialog_show(void)
 {
 	/* The dock is registered at load; the Tools entry just toggles it */
-	stats_dock_register(locale);
+	stats_dock_register();
 
 	QDockWidget *dock = find_dock();
 	if (!dock)

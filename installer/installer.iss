@@ -36,7 +36,7 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
 [Files]
 Source: "build\ezirl.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "build\data\manifest.json"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "build\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; Remove copies left by pre-OBS-33 versions of this installer so only the

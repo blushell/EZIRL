@@ -43,6 +43,15 @@ add_library(ezirl MODULE
 set(EZIRL_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/data/manifest.json")
 configure_file(cmake/manifest.json.in "${EZIRL_MANIFEST}" @ONLY)
 
+# Translations, copied alongside so build/data is the plugin's whole data folder
+file(GLOB EZIRL_LOCALES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/*.ini")
+foreach(_ini IN LISTS EZIRL_LOCALES)
+    get_filename_component(_name "${_ini}" NAME)
+    configure_file("${_ini}" "${CMAKE_CURRENT_BINARY_DIR}/data/locale/${_name}"
+        COPYONLY)
+endforeach()
+
 if(WIN32)
     # ================================================================
     #  Windows: explicit dependency paths (set by build.ps1 or CI)
@@ -165,9 +174,11 @@ elseif(APPLE)
     )
 
     # A bundle's data folder is Contents/Resources
-    target_sources(ezirl PRIVATE "${EZIRL_MANIFEST}")
+    target_sources(ezirl PRIVATE "${EZIRL_MANIFEST}" ${EZIRL_LOCALES})
     set_source_files_properties("${EZIRL_MANIFEST}" PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)
+    set_source_files_properties(${EZIRL_LOCALES} PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources/locale)
 
 else()
     # ================================================================
@@ -230,7 +241,7 @@ else()
     include(GNUInstallDirs)
     install(TARGETS ezirl
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/obs-modules/plugins")
-    install(FILES "${EZIRL_MANIFEST}"
+    install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/data/"
         DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-modules/plugins/ezirl")
 endif()
 

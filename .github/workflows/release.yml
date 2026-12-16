@@ -156,9 +156,9 @@ jobs:
           # OBS 33+ layout: <plugins root>\ezirl\ezirl.dll. The zip holds the
           # ezirl folder itself, ready to drop into C:\ProgramData\obs-studio\plugins.
           $dir = "staging/ezirl"
-          New-Item -ItemType Directory -Force "$dir/data" | Out-Null
+          New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "build/ezirl.dll" "$dir/"
-          Copy-Item "build/data/manifest.json" "$dir/data/"
+          Copy-Item "build/data" $dir -Recurse
           Compress-Archive -Path $dir -DestinationPath "release/ezirl-${env:VER}-windows-${{ matrix.arch }}.zip"
 
       # Inno Setup targets x64 only; arm64 users take the portable zip.
@@ -396,9 +396,9 @@ jobs:
       - name: Package
         run: |
           # OBS 33+ per-user layout: ~/.local/share/obs-studio/plugins/ezirl/ezirl.so
-          mkdir -p release staging/ezirl/data
+          mkdir -p release staging/ezirl
           cp build/ezirl.so staging/ezirl/
-          cp build/data/manifest.json staging/ezirl/data/
+          cp -r build/data staging/ezirl/
           cd staging
           tar czf "../release/ezirl-$VER-linux-x86_64.tar.gz" ezirl
 

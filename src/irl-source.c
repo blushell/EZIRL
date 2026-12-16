@@ -465,8 +465,7 @@ static bool help_button_clicked(obs_properties_t *props, obs_property_t *prop,
 	UNUSED_PARAMETER(prop);
 	UNUSED_PARAMETER(data);
 
-	help_dialog_show(g_local_ip, g_external_ip, PLUGIN_VERSION,
-			 obs_get_locale());
+	help_dialog_show(g_local_ip, g_external_ip, PLUGIN_VERSION);
 	return false;
 }
 
