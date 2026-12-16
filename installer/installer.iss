@@ -12,7 +12,11 @@ AppName={#MyAppName} (OBS Plugin)
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-DefaultDirName={code:GetOBSDir}
+; OBS 33+ loads third-party plugins from ProgramData; obs-plugins\64bit is legacy
+; and stops loading in OBS 34. Don't reuse the old Program Files dir on upgrade.
+DefaultDirName={commonappdata}\obs-studio\plugins\ezirl
+UsePreviousAppDir=no
+DisableDirPage=yes
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 OutputDir=release
@@ -31,10 +35,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
 [Files]
-Source: "build\ezirl.dll"; DestDir: "{app}\obs-plugins\64bit"; Flags: ignoreversion
+Source: "build\ezirl.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\data\manifest.json"; DestDir: "{app}\data"; Flags: ignoreversion
+
+[InstallDelete]
+; Remove copies left by pre-OBS-33 versions of this installer so only the
+; ProgramData copy remains
+Type: files; Name: "{code:GetOBSDir}\obs-plugins\64bit\ezirl.dll"
+Type: filesandordirs; Name: "{code:GetOBSDir}\data\obs-plugins\ezirl"
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\data\obs-plugins\ezirl"
+Type: filesandordirs; Name: "{app}"
 
 [Messages]
 english.WelcomeLabel2=This will install the {#MyAppName} plugin for OBS Studio.%n%nPlease close OBS Studio before continuing.

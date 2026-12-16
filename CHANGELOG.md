@@ -2,6 +2,11 @@
 
 ## Unreleased — Local Settings
 
+### OBS Studio 33
+- **Built against OBS 33.0.3** with obs-deps 2026-10-23 (FFmpeg 8, Qt 6.11). OBS 33 is now the minimum version; OBS refuses to load a plugin built for a newer release, so this build won't load in OBS 32.
+- **New plugin location** — OBS 33 marks plugins in the old `obs-plugins/64bit` folder as Legacy and OBS 34 stops loading them. The Windows installer now installs to `C:\ProgramData\obs-studio\plugins\ezirl\` and removes the old copy from the OBS program folder. The Windows zip and Linux tarball now contain an `ezirl` folder for the new per-plugin layout, and `cmake --install` on Linux targets `obs-modules/plugins`.
+- **Linux builds run on Ubuntu 26.04**, since the OBS PPA dropped 24.04.
+
 ### Changes
 - **All settings are configured in the plugin** — The stools.cc web dashboard has shut down, so the API token, the login button and the background settings sync were removed. Protocol, port, stream key, SRT/SRTLA options, disconnect and low-bitrate actions, DuckDNS and webhooks are now edited directly in the source properties and stored in the scene collection.
 - **Scene and source pickers** — Scene/overlay fields are drop-downs populated from the current OBS scene collection, and stay editable so names that don't exist (yet) are preserved.

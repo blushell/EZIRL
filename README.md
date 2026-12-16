@@ -13,6 +13,21 @@ OBS Studio plugin for IRL streamers. Receives an RTMP or SRT stream directly in 
 - Cross-platform (Windows, macOS, Linux)
 - Fully offline — everything is configured in the source properties, no account or web service required
 
+## Requirements
+
+OBS Studio 33.0 or newer.
+
+## Install
+
+- **Windows:** run the installer, or extract the zip into `C:\ProgramData\obs-studio\plugins\`
+  so you end up with `plugins\ezirl\ezirl.dll`.
+- **macOS:** move `ezirl.plugin` into `~/Library/Application Support/obs-studio/plugins/`.
+- **Linux:** extract the tarball into `~/.local/share/obs-studio/plugins/`
+  so you end up with `plugins/ezirl/ezirl.so`.
+
+Older versions went into the OBS program folder (`obs-plugins/64bit`). OBS 33 flags
+plugins there as *Legacy* and OBS 34 stops loading them, so remove any old copy.
+
 ## Setup
 
 Add an **EZIRL** source to a scene and configure it in its properties:

@@ -8,15 +8,17 @@ if (-not $vsPath) { throw "Visual Studio not found" }
 Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vsPath -DevCmdArguments "-arch=x64 -host_arch=x64" -SkipAutomaticLocation
 
-$OBS_BIN    = "C:\Program Files\obs-golf\bin\64bit"
+$OBS_VERSION = "33.0.3"
+$DEPS_VERSION = "2026-10-23"
+# Versioned so bumping OBS_VERSION/DEPS_VERSION re-fetches instead of reusing stale copies
 $DEPS_DIR   = "$ROOT\deps"
-$OBS_SRC    = "$DEPS_DIR\obs-studio"
-$OBS_DEPS   = "$DEPS_DIR\obs-deps"
-$QT6_DIR    = "$DEPS_DIR\qt6"
-$OBS_LIBS   = "$DEPS_DIR\obs-libs"
+$OBS_SRC    = "$DEPS_DIR\obs-studio-$OBS_VERSION"
+$OBS_DEPS   = "$DEPS_DIR\obs-deps-$DEPS_VERSION"
+$QT6_DIR    = "$DEPS_DIR\qt6-$DEPS_VERSION"
+$OBS_LIBS   = "$DEPS_DIR\obs-libs-$OBS_VERSION"
 $BUILD_DIR  = "$ROOT\build"
-$OBS_VERSION = "32.2.1"
-$DEPS_VERSION = "2026-07-15"
+# Official OBS release, unpacked in the project; only used to read DLL exports
+$OBS_BIN_DIR = "$BUILD_DIR\obs-bin-$OBS_VERSION"
 
 # --- 1. OBS headers (sparse clone) ---
 if (-not (Test-Path "$OBS_SRC\libobs\obs-module.h")) {
@@ -70,8 +72,20 @@ if (-not (Test-Path "$OBS_LIBS\obs.lib") -or (Get-Item "$OBS_LIBS\obs.lib").Leng
     Write-Host "[4/5] Generating import libraries..."
     New-Item -ItemType Directory -Force -Path $OBS_LIBS | Out-Null
 
+    if (-not (Test-Path "$OBS_BIN_DIR")) {
+        Write-Host "  Downloading OBS Studio $OBS_VERSION binaries..."
+        New-Item -ItemType Directory -Force -Path $BUILD_DIR | Out-Null
+        $obsZip = "$BUILD_DIR\obs-bin.zip"
+        $obsUrl = "https://github.com/obsproject/obs-studio/releases/download/$OBS_VERSION/OBS-Studio-$OBS_VERSION-Windows-x64.zip"
+        Invoke-WebRequest -Uri $obsUrl -OutFile $obsZip -UseBasicParsing
+        Expand-Archive -Path $obsZip -DestinationPath $OBS_BIN_DIR -Force
+        Remove-Item $obsZip
+    }
+
     foreach ($name in @("obs", "obs-frontend-api", "w32-pthreads")) {
-        $raw = (& dumpbin /exports "$OBS_BIN\$name.dll" 2>&1) | Out-String
+        $dll = Get-ChildItem -Path $OBS_BIN_DIR -Filter "$name.dll" -Recurse | Select-Object -First 1
+        if (-not $dll) { throw "Could not find $name.dll in $OBS_BIN_DIR" }
+        $raw = (& dumpbin /exports $dll.FullName 2>&1) | Out-String
         $lines = $raw -split "`r?`n"
         $defLines = @("LIBRARY `"$name`"", "EXPORTS")
         $capture = $false
