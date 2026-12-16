@@ -353,52 +353,40 @@ jobs:
   # ============================================================
   build-linux:
     needs: version
-    # The OBS PPA dropped Ubuntu 24.04 with OBS 33.
+    # Ubuntu 26.04 ships FFmpeg 8 and Qt 6.10, the versions OBS 33 needs
     runs-on: ubuntu-26.04
     env:
       VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
+      # No OBS package needed: headers come from the tag below and libobs is
+      # resolved at load time (see the Linux section of CMakeLists.txt)
       - name: Install dependencies
         run: |
-          sudo add-apt-repository ppa:obsproject/obs-studio -y
           sudo apt-get update
           sudo apt-get install -y \
-            libobs-dev \
             libavformat-dev libavcodec-dev libavutil-dev \
             libswscale-dev libswresample-dev \
             qt6-base-dev \
             libcurl4-openssl-dev libxkbcommon-dev \
+            libsimde-dev \
             cmake ninja-build pkg-config
 
-      - name: Setup OBS frontend headers
-        id: frontend
+      - name: Clone OBS headers
         run: |
-          # Use system header if available, otherwise clone matching version
-          if pkg-config --cflags obs-frontend-api 2>/dev/null; then
-            echo "Found obs-frontend-api via pkg-config"
-            echo "cmake_arg=" >> $GITHUB_OUTPUT
-          elif [ -f /usr/include/obs/obs-frontend-api.h ]; then
-            echo "Found obs-frontend-api.h in system includes"
-            echo "cmake_arg=" >> $GITHUB_OUTPUT
-          else
-            SYS_VER=$(pkg-config --modversion libobs | cut -d. -f1-3)
-            echo "Cloning OBS $SYS_VER frontend headers..."
-            git clone --depth 1 --branch "$SYS_VER" \
-              --filter=blob:none --sparse \
-              https://github.com/obsproject/obs-studio.git deps/obs-studio
-            cd deps/obs-studio
-            git sparse-checkout set frontend/api
-            echo "cmake_arg=-DOBS_FRONTEND_INCLUDE_DIR=deps/obs-studio/frontend/api" >> $GITHUB_OUTPUT
-          fi
+          git clone --depth 1 --branch "$OBS_VERSION" \
+            --filter=blob:none --sparse \
+            https://github.com/obsproject/obs-studio.git deps/obs-studio
+          cd deps/obs-studio
+          git sparse-checkout set libobs frontend/api
 
       - name: Build plugin
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DPLUGIN_VERSION_OVERRIDE="$VER" \
-            ${{ steps.frontend.outputs.cmake_arg }}
+            -DOBS_SOURCE_DIR="$PWD/deps/obs-studio" \
+            -DPLUGIN_VERSION_OVERRIDE="$VER"
           cmake --build build
 
       - name: Package

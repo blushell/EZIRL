@@ -182,11 +182,25 @@ elseif(APPLE)
 
 else()
     # ================================================================
-    #  Linux: find system packages
+    #  Linux
+    #
+    #  Headers come from a checkout of the targeted obs-studio tag, as on
+    #  Windows and macOS. libobs.pc is unusable for plugins (it points at
+    #  /usr/include instead of /usr/include/obs and forces -Werror), and
+    #  distros may ship an older libobs than the one we target.
+    #
+    #  libobs and obs-frontend-api are deliberately not linked: libobs'
+    #  soname carries the OBS major version (libobs.so.33), so linking would
+    #  pin the plugin to whatever OBS the build machine had. OBS has both
+    #  loaded before it dlopens a plugin, so the symbols resolve at load.
     # ================================================================
-    find_package(PkgConfig REQUIRED)
+    set(OBS_SOURCE_DIR "" CACHE PATH "Path to obs-studio source tree (for headers)")
+    if(NOT OBS_SOURCE_DIR)
+        message(FATAL_ERROR "Set OBS_SOURCE_DIR to an obs-studio checkout "
+            "(libobs and frontend/api are enough)")
+    endif()
 
-    pkg_check_modules(LIBOBS REQUIRED IMPORTED_TARGET libobs)
+    find_package(PkgConfig REQUIRED)
     pkg_check_modules(AVFORMAT REQUIRED IMPORTED_TARGET libavformat)
     pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET libavcodec)
     pkg_check_modules(AVUTIL REQUIRED IMPORTED_TARGET libavutil)
@@ -196,35 +210,12 @@ else()
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
     find_package(CURL REQUIRED)
 
-    # obs-frontend-api: try pkg-config first, fall back to find_library
-    pkg_check_modules(OBS_FRONTEND IMPORTED_TARGET obs-frontend-api)
-    if(OBS_FRONTEND_FOUND)
-        set(_OBS_FRONTEND_TARGET PkgConfig::OBS_FRONTEND)
-    else()
-        find_library(OBS_FRONTEND_LIB obs-frontend-api)
-        if(OBS_FRONTEND_LIB)
-            add_library(obs_frontend_imported SHARED IMPORTED)
-            set_target_properties(obs_frontend_imported PROPERTIES
-                IMPORTED_LOCATION "${OBS_FRONTEND_LIB}"
-            )
-            set(_OBS_FRONTEND_TARGET obs_frontend_imported)
-        else()
-            message(WARNING "obs-frontend-api not found, linking by name")
-            set(_OBS_FRONTEND_TARGET obs-frontend-api)
-        endif()
-    endif()
-
-    # Optional: extra include dir for obs-frontend-api headers
-    set(OBS_FRONTEND_INCLUDE_DIR "" CACHE PATH
-        "Path to obs-frontend-api headers (frontend/api)")
-    if(OBS_FRONTEND_INCLUDE_DIR)
-        target_include_directories(ezirl PRIVATE
-            "${OBS_FRONTEND_INCLUDE_DIR}")
-    endif()
+    target_include_directories(ezirl PRIVATE
+        "${OBS_SOURCE_DIR}/libobs"
+        "${OBS_SOURCE_DIR}/frontend/api"
+    )
 
     target_link_libraries(ezirl
-        PkgConfig::LIBOBS
-        ${_OBS_FRONTEND_TARGET}
         PkgConfig::AVFORMAT
         PkgConfig::AVCODEC
         PkgConfig::AVUTIL
