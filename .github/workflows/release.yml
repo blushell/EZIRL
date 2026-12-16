@@ -188,7 +188,8 @@ jobs:
   # ============================================================
   build-macos:
     needs: version
-    runs-on: macos-14
+    # macos-14 images are retired; OBS 33 itself builds on macos-26
+    runs-on: macos-26
     env:
       VER: ${{ needs.version.outputs.version }}
     steps:
