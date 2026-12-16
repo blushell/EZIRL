@@ -1,0 +1,10 @@
+{
+    "display_name": "EZIRL",
+    "id": "ezirl",
+    "name": "ezirl",
+    "version": "@_PLUGIN_VER@",
+    "description": "Receive an RTMP or SRT stream directly in OBS and react automatically to connection events.",
+    "urls": {
+        "repository": "https://github.com/blushell/EZIRL"
+    }
+}

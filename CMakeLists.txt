@@ -6,7 +6,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
         "Minimum macOS version (matches OBS Studio 31+)" FORCE)
 endif()
 
-project(ezirl VERSION 1.0.0 LANGUAGES C CXX)
+project(ezirl VERSION 1.0.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -37,6 +37,11 @@ add_library(ezirl MODULE
     src/help-dialog.cpp
     src/stats-dialog.cpp
 )
+
+# OBS's Plugin Manager reads name and version from manifest.json in the
+# plugin's data folder; generated so PROJECT_VERSION stays the one source
+set(EZIRL_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/data/manifest.json")
+configure_file(cmake/manifest.json.in "${EZIRL_MANIFEST}" @ONLY)
 
 if(WIN32)
     # ================================================================
@@ -159,6 +164,11 @@ elseif(APPLE)
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos/Info.plist.in"
     )
 
+    # A bundle's data folder is Contents/Resources
+    target_sources(ezirl PRIVATE "${EZIRL_MANIFEST}")
+    set_source_files_properties("${EZIRL_MANIFEST}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
+
 else()
     # ================================================================
     #  Linux: find system packages
@@ -216,10 +226,12 @@ else()
         pthread
     )
 
-    # Install targets
+    # Install targets (OBS 33+ system plugin path; obs-plugins/ is legacy)
     include(GNUInstallDirs)
     install(TARGETS ezirl
-        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/obs-plugins")
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/obs-modules/plugins")
+    install(FILES "${EZIRL_MANIFEST}"
+        DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-modules/plugins/ezirl")
 endif()
 
 option(DEBUG_BUILD "Debug build: enable verbose plugin logging" OFF)
