@@ -210,9 +210,22 @@ else()
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
     find_package(CURL REQUIRED)
 
+    # obs-config.h includes this file, which OBS's own build generates; the
+    # plugin uses none of its paths, so stand-in values are enough
+    set(_OBSCONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/obsconfig")
+    file(WRITE "${_OBSCONFIG_DIR}/obsconfig.h"
+        "#pragma once\n"
+        "#define OBS_DATA_PATH \"../share/obs\"\n"
+        "#define OBS_PLUGIN_PATH \"../lib/obs-modules\"\n"
+        "#define OBS_PLUGIN_DESTINATION \"lib/obs-modules\"\n"
+        "#define OBS_INSTALL_PREFIX \"/usr\"\n"
+        "#define OBS_RELEASE_CANDIDATE 0\n"
+        "#define OBS_BETA 0\n")
+
     target_include_directories(ezirl PRIVATE
         "${OBS_SOURCE_DIR}/libobs"
         "${OBS_SOURCE_DIR}/frontend/api"
+        "${_OBSCONFIG_DIR}"
     )
 
     target_link_libraries(ezirl
