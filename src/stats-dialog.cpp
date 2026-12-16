@@ -74,8 +74,12 @@ public:
 		buildUI();
 
 		m_timer = new QTimer(this);
-		QObject::connect(m_timer, &QTimer::timeout,
-				 [this]() { refresh(); });
+		/* A dock that is closed or behind another tab has nothing to
+		 * show; showEvent() catches it up when it reappears */
+		QObject::connect(m_timer, &QTimer::timeout, [this]() {
+			if (isVisible())
+				refresh();
+		});
 		m_timer->start(500);
 		refresh();
 	}
@@ -260,19 +264,26 @@ private:
 
 	void refresh()
 	{
+		/* Held for the whole read: the source can otherwise be destroyed
+		 * on libobs' destruction thread while we're looking at it */
+		pthread_mutex_lock(&g_irl_sources_mutex);
 		struct irl_source_data *d = nullptr;
-		for (int i = 0; i < g_irl_source_count && i < MAX_IRL_SOURCES;
-		     i++) {
+		for (int i = 0; i < g_irl_source_count; i++) {
 			if (g_irl_sources[i]) {
 				d = g_irl_sources[i];
 				break;
 			}
 		}
 
-		if (!d) {
+		if (d)
+			refreshFrom(d);
+		else
 			setNoSource();
-			return;
-		}
+		pthread_mutex_unlock(&g_irl_sources_mutex);
+	}
+
+	void refreshFrom(struct irl_source_data *d)
+	{
 
 		long state = os_atomic_load_long(&d->connection_state);
 		if (state < 0 || state > 3)
@@ -391,6 +402,11 @@ protected:
 			m_fontsApplied = true;
 			applyFonts();
 		}
+
+		/* FPS restarts from this sample rather than averaging over
+		 * the time the dock was hidden */
+		m_prevTime = 0;
+		refresh();
 	}
 };
 

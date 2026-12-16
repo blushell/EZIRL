@@ -9,6 +9,7 @@
 
 struct irl_source_data *g_irl_sources[MAX_IRL_SOURCES] = {0};
 int g_irl_source_count = 0;
+pthread_mutex_t g_irl_sources_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* ---- helpers ---- */
 
@@ -130,8 +131,10 @@ static void *irl_source_create(obs_data_t *settings, obs_source_t *source)
 	apply_latency_mode(data);
 	ingest_thread_start(data);
 
+	pthread_mutex_lock(&g_irl_sources_mutex);
 	if (g_irl_source_count < MAX_IRL_SOURCES)
 		g_irl_sources[g_irl_source_count++] = data;
+	pthread_mutex_unlock(&g_irl_sources_mutex);
 
 	return data;
 }
@@ -140,6 +143,9 @@ static void irl_source_destroy(void *vdata)
 {
 	struct irl_source_data *data = vdata;
 
+	/* Unlist first: once this returns, neither the stats dock nor the IP
+	 * thread can reach data any more */
+	pthread_mutex_lock(&g_irl_sources_mutex);
 	for (int i = 0; i < g_irl_source_count; i++) {
 		if (g_irl_sources[i] == data) {
 			g_irl_sources[i] =
@@ -148,6 +154,7 @@ static void irl_source_destroy(void *vdata)
 			break;
 		}
 	}
+	pthread_mutex_unlock(&g_irl_sources_mutex);
 
 	data->active = false;
 	ingest_thread_stop(data);
@@ -602,8 +609,8 @@ static obs_properties_t *irl_source_get_properties(void *vdata)
 	obs_properties_add_group(props, "notify_group", tr_notify_group(),
 				 OBS_GROUP_NORMAL, notify);
 
-	obs_properties_add_button(props, "help_button", tr_help_button(),
-				  help_button_clicked);
+	obs_properties_add_button2(props, "help_button", tr_help_button(),
+				   help_button_clicked, NULL);
 
 	if (data && data->source) {
 		obs_data_t *settings = obs_source_get_settings(data->source);

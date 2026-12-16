@@ -174,7 +174,17 @@ struct irl_source_data {
 };
 
 #define MAX_IRL_SOURCES 8
+/* Sources are destroyed on libobs' destruction thread while the stats dock
+ * (UI thread) and the IP thread walk this list, so every access to the list,
+ * and to a source reached through it, happens under g_irl_sources_mutex.
+ * Lock order: g_irl_sources_mutex, then irl_source_data.mutex. */
 extern struct irl_source_data *g_irl_sources[MAX_IRL_SOURCES];
 extern int g_irl_source_count;
+extern pthread_mutex_t g_irl_sources_mutex;
+
+/* Blocking HTTP update; returns early once *keep_going turns false so a
+ * thread being joined on shutdown isn't held up by the network. */
+void duckdns_update(const char *domain, const char *token,
+		    const volatile bool *keep_going);
 
 extern struct obs_source_info irl_source_info;
