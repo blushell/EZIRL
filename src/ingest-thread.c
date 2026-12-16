@@ -2,8 +2,6 @@
 #include "media-decoder.h"
 #include "event-handler.h"
 
-extern void duckdns_update(const char *domain, const char *token);
-
 #ifdef _WIN32
 #include <intrin.h>
 #define atomic_add_long(ptr, val) _InterlockedExchangeAdd((ptr), (val))
@@ -15,6 +13,15 @@ static int interrupt_cb(void *opaque)
 {
 	struct irl_source_data *data = opaque;
 	return !data->active ? 1 : 0;
+}
+
+/* Retry back-off that still lets ingest_thread_stop() join promptly: OBS's UI
+ * thread waits on that join when closing, and the graphics thread waits on it
+ * when settings change. */
+static void sleep_while_active(struct irl_source_data *data, unsigned ms)
+{
+	for (unsigned t = 0; t < ms && data->active; t += 50)
+		os_sleep_ms(50);
 }
 
 /* One place that knows the URL shape, used both to open the listener and to
@@ -86,7 +93,7 @@ static void *ingest_thread_func(void *arg)
 		char *dd = bstrdup(data->duckdns_domain);
 		char *dt = bstrdup(data->duckdns_token);
 		pthread_mutex_unlock(&data->mutex);
-		duckdns_update(dd, dt);
+		duckdns_update(dd, dt, &data->active);
 		bfree(dd);
 		bfree(dt);
 	} else {
@@ -114,7 +121,7 @@ static void *ingest_thread_func(void *arg)
 
 		AVFormatContext *fmt_ctx = avformat_alloc_context();
 		if (!fmt_ctx) {
-			os_sleep_ms(2000);
+			sleep_while_active(data, 2000);
 			continue;
 		}
 
@@ -154,7 +161,7 @@ static void *ingest_thread_func(void *arg)
 			dbg_log(LOG_WARNING,
 			     "[%s] avformat_open_input failed: %s",
 			     PLUGIN_NAME, errbuf);
-			os_sleep_ms(2000);
+			sleep_while_active(data, 2000);
 			continue;
 		}
 
@@ -174,7 +181,7 @@ static void *ingest_thread_func(void *arg)
 			data->fmt_ctx = NULL;
 			if (!data->active)
 				break;
-			os_sleep_ms(2000);
+			sleep_while_active(data, 2000);
 			continue;
 		}
 
@@ -186,7 +193,7 @@ static void *ingest_thread_func(void *arg)
 			data->fmt_ctx = NULL;
 			if (!data->active)
 				break;
-			os_sleep_ms(2000);
+			sleep_while_active(data, 2000);
 			continue;
 		}
 
@@ -225,7 +232,7 @@ static void *ingest_thread_func(void *arg)
 					   CONN_STATE_DISCONNECTED);
 			data->stats_connect_time_ns = 0;
 			event_handler_on_disconnect(data);
-			os_sleep_ms(500);
+			sleep_while_active(data, 500);
 		}
 	}
 

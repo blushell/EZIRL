@@ -13,13 +13,8 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#include <netdb.h>
-#include <unistd.h>
 #include <ifaddrs.h>
 #include <net/if.h>
-#define closesocket close
-#define SOCKET      int
-#define INVALID_SOCKET (-1)
 #endif
 
 #include "irl-source.h"
@@ -27,6 +22,7 @@
 #include "translations.h"
 #include "help-dialog.hpp"
 #include "stats-dialog.hpp"
+#include "webhook.h"
 
 OBS_DECLARE_MODULE()
 
@@ -116,65 +112,86 @@ static void detect_local_ip(void)
 #endif
 }
 
-static void http_get_body(const char *host, const char *path, char *out,
-			  size_t out_sz)
+struct http_body {
+	char *buf;
+	size_t cap;
+	size_t len;
+};
+
+static size_t http_write_cb(char *ptr, size_t size, size_t nmemb, void *ud)
 {
-	struct addrinfo hints = {0}, *res = NULL;
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
+	struct http_body *b = ud;
+	size_t n = size * nmemb;
+	size_t room = b->cap - 1 - b->len;
+	size_t take = n < room ? n : room;
 
-	if (getaddrinfo(host, "80", &hints, &res) != 0) {
-		snprintf(out, out_sz, "?");
+	memcpy(b->buf + b->len, ptr, take);
+	b->len += take;
+	b->buf[b->len] = '\0';
+	return n;
+}
+
+/* curl polls this at least once a second, connect and DNS included */
+static int http_abort_cb(void *p, curl_off_t dltotal, curl_off_t dlnow,
+			 curl_off_t ultotal, curl_off_t ulnow)
+{
+	UNUSED_PARAMETER(dltotal);
+	UNUSED_PARAMETER(dlnow);
+	UNUSED_PARAMETER(ultotal);
+	UNUSED_PARAMETER(ulnow);
+	const volatile bool *keep_going = p;
+	return *keep_going ? 0 : 1;
+}
+
+/* Plain-HTTP GET that writes the first token of the response body to out, or
+ * "?" on failure. Bounded by timeouts and abandoned as soon as *keep_going
+ * turns false: these run on threads that OBS waits for when it closes. */
+static void http_get_body(const char *host, const char *path, char *out,
+			  size_t out_sz, const volatile bool *keep_going)
+{
+	snprintf(out, out_sz, "?");
+
+	CURL *curl = curl_easy_init();
+	if (!curl)
 		return;
-	}
 
-	SOCKET s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-	if (s == INVALID_SOCKET) {
-		freeaddrinfo(res);
-		snprintf(out, out_sz, "?");
+	char url[768];
+	snprintf(url, sizeof(url), "http://%s%s", host, path);
+
+	char body[512] = "";
+	struct http_body b = {body, sizeof(body), 0};
+
+	curl_easy_setopt(curl, CURLOPT_URL, url);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, http_write_cb);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &b);
+	curl_easy_setopt(curl, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, http_abort_cb);
+	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, (void *)keep_going);
+
+	CURLcode res = curl_easy_perform(curl);
+	curl_easy_cleanup(curl);
+	if (res != CURLE_OK)
 		return;
-	}
 
-	if (connect(s, res->ai_addr, (int)res->ai_addrlen) != 0) {
-		freeaddrinfo(res);
-		closesocket(s);
-		snprintf(out, out_sz, "?");
-		return;
-	}
-	freeaddrinfo(res);
-
-	char req[512];
-	snprintf(req, sizeof(req),
-		 "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
-		 path, host);
-	send(s, req, (int)strlen(req), 0);
-
-	char response[2048] = {0};
-	int total = 0, n;
-	while ((n = recv(s, response + total,
-			 (int)(sizeof(response) - total - 1), 0)) > 0)
-		total += n;
-	response[total] = '\0';
-	closesocket(s);
-
-	char *body = strstr(response, "\r\n\r\n");
-	if (body) {
-		body += 4;
-		while (*body == ' ' || *body == '\r' || *body == '\n')
-			body++;
-		char *end = body;
-		while (*end && *end != '\r' && *end != '\n' && *end != ' ')
-			end++;
-		*end = '\0';
-		snprintf(out, out_sz, "%s", body);
-	} else {
-		snprintf(out, out_sz, "?");
-	}
+	char *tok = body;
+	while (*tok == ' ' || *tok == '\r' || *tok == '\n')
+		tok++;
+	char *end = tok;
+	while (*end && *end != '\r' && *end != '\n' && *end != ' ')
+		end++;
+	*end = '\0';
+	if (*tok)
+		snprintf(out, out_sz, "%s", tok);
 }
 
 /* ---- DuckDNS update ---- */
 
-void duckdns_update(const char *domain, const char *token)
+void duckdns_update(const char *domain, const char *token,
+		    const volatile bool *keep_going)
 {
 	if (!domain || !domain[0] || !token || !token[0])
 		return;
@@ -183,7 +200,8 @@ void duckdns_update(const char *domain, const char *token)
 	snprintf(path, sizeof(path), obf_duckdns_update_fmt(), domain, token);
 
 	char result[256] = {0};
-	http_get_body(obf_duckdns_host(), path, result, sizeof(result));
+	http_get_body(obf_duckdns_host(), path, result, sizeof(result),
+		      keep_going);
 
 	if (strncmp(result, "OK", 2) == 0 || strncmp(result, "KO", 2) == 0) {
 		dbg_log(LOG_DEBUG, "[%s] DuckDNS update for %s.duckdns.org: %s",
@@ -197,30 +215,36 @@ void duckdns_update(const char *domain, const char *token)
 /* ---- IP monitoring ---- */
 
 static volatile bool g_ip_thread_active = false;
+static bool g_ip_thread_created = false;
 static pthread_t g_ip_thread;
 
 static void trigger_duckdns_update(void)
 {
-	for (int i = 0; i < g_irl_source_count && i < MAX_IRL_SOURCES; i++) {
+	char *dd = NULL;
+	char *dt = NULL;
+
+	/* Copy the first configured domain out under the list lock; the HTTP
+	 * call happens without it so a source can be destroyed meanwhile */
+	pthread_mutex_lock(&g_irl_sources_mutex);
+	for (int i = 0; i < g_irl_source_count && !dd; i++) {
 		struct irl_source_data *d = g_irl_sources[i];
-		if (!d) continue;
+		if (!d)
+			continue;
 
 		pthread_mutex_lock(&d->mutex);
-		bool has_dns = d->duckdns_domain && d->duckdns_domain[0] &&
-			       d->duckdns_token && d->duckdns_token[0];
-		char *dd = has_dns ? bstrdup(d->duckdns_domain) : NULL;
-		char *dt = has_dns ? bstrdup(d->duckdns_token) : NULL;
-		pthread_mutex_unlock(&d->mutex);
-
-		if (dd && dt) {
-			duckdns_update(dd, dt);
-			bfree(dd);
-			bfree(dt);
-			break;
+		if (d->duckdns_domain && d->duckdns_domain[0] &&
+		    d->duckdns_token && d->duckdns_token[0]) {
+			dd = bstrdup(d->duckdns_domain);
+			dt = bstrdup(d->duckdns_token);
 		}
-		bfree(dd);
-		bfree(dt);
+		pthread_mutex_unlock(&d->mutex);
 	}
+	pthread_mutex_unlock(&g_irl_sources_mutex);
+
+	if (dd)
+		duckdns_update(dd, dt, &g_ip_thread_active);
+	bfree(dd);
+	bfree(dt);
 }
 
 #define IP_CHECK_INTERVAL_SEC 60
@@ -231,7 +255,7 @@ static void *ip_detect_thread(void *arg)
 
 	detect_local_ip();
 	http_get_body(obf_ipify_host(), "/", g_external_ip,
-		      sizeof(g_external_ip));
+		      sizeof(g_external_ip), &g_ip_thread_active);
 	dbg_log(LOG_DEBUG, "[%s] Local IP: %s, External IP: %s", PLUGIN_NAME,
 	     g_local_ip, g_external_ip);
 
@@ -244,7 +268,8 @@ static void *ip_detect_thread(void *arg)
 			break;
 
 		char new_ip[64] = {0};
-		http_get_body(obf_ipify_host(), "/", new_ip, sizeof(new_ip));
+		http_get_body(obf_ipify_host(), "/", new_ip, sizeof(new_ip),
+			      &g_ip_thread_active);
 
 		if (new_ip[0] && strcmp(new_ip, "?") != 0 &&
 		    strcmp(new_ip, g_external_ip) != 0) {
@@ -277,6 +302,20 @@ static void tools_stats_cb(void *private_data)
 
 /* ---- module lifecycle ---- */
 
+static void frontend_event_cb(enum obs_frontend_event event, void *priv)
+{
+	UNUSED_PARAMETER(priv);
+	if (event != OBS_FRONTEND_EVENT_EXIT)
+		return;
+
+	/* The frontend API is torn down right after EXIT, before
+	 * obs_module_unload runs, so the dock has to go now */
+	stats_dock_unregister();
+
+	/* Start winding the IP thread down while OBS finishes closing */
+	g_ip_thread_active = false;
+}
+
 bool obs_module_load(void)
 {
 	curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -293,7 +332,9 @@ bool obs_module_load(void)
 	obs_register_source(&irl_source_info);
 
 	g_ip_thread_active = true;
-	if (pthread_create(&g_ip_thread, NULL, ip_detect_thread, NULL) != 0)
+	g_ip_thread_created =
+		pthread_create(&g_ip_thread, NULL, ip_detect_thread, NULL) == 0;
+	if (!g_ip_thread_created)
 		g_ip_thread_active = false;
 
 	dbg_log(LOG_INFO, "[%s] Plugin loaded (v%s)", PLUGIN_NAME, PLUGIN_VERSION);
@@ -310,19 +351,21 @@ void obs_module_post_load(void)
 	/* Registered up front so it shows in View -> Docks and restores its
 	 * position on the next OBS start */
 	stats_dock_register(obs_get_locale());
+	obs_frontend_add_event_callback(frontend_event_cb, NULL);
 
 	dbg_log(LOG_DEBUG, "[%s] Tools menu registered", PLUGIN_NAME);
 }
 
 void obs_module_unload(void)
 {
-	stats_dock_unregister();
-
-	if (g_ip_thread_active) {
+	if (g_ip_thread_created) {
 		g_ip_thread_active = false;
 		pthread_join(g_ip_thread, NULL);
+		g_ip_thread_created = false;
 	}
 
+	/* No curl handle may outlive curl_global_cleanup */
+	webhook_shutdown();
 	curl_global_cleanup();
 	dbg_log(LOG_INFO, "[%s] Plugin unloaded", PLUGIN_NAME);
 }
