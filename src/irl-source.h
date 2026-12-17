@@ -61,6 +61,10 @@ struct irl_source_data {
 
 	/* Connection state */
 	volatile long connection_state;
+
+	/* What the ingest thread is blocked in, logged at shutdown so a slow
+	 * stop can be pinned to one step even in release builds */
+	const char *volatile ingest_phase;
 	uint64_t last_frame_time_ns;
 
 	/* Render newest-frame-wins instead of via the OBS async jitter queue */

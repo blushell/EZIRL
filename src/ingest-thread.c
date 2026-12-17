@@ -20,6 +20,7 @@ static int interrupt_cb(void *opaque)
  * when settings change. */
 static void sleep_while_active(struct irl_source_data *data, unsigned ms)
 {
+	data->ingest_phase = "retry back-off";
 	for (unsigned t = 0; t < ms && data->active; t += 50)
 		os_sleep_ms(50);
 }
@@ -93,6 +94,7 @@ static void *ingest_thread_func(void *arg)
 		char *dd = bstrdup(data->duckdns_domain);
 		char *dt = bstrdup(data->duckdns_token);
 		pthread_mutex_unlock(&data->mutex);
+		data->ingest_phase = "DuckDNS update";
 		duckdns_update(dd, dt, &data->active);
 		bfree(dd);
 		bfree(dt);
@@ -149,6 +151,7 @@ static void *ingest_thread_func(void *arg)
 			av_dict_set(&opts, "max_delay", "0", 0);
 		}
 
+		data->ingest_phase = "waiting for a connection";
 		int ret = avformat_open_input(&fmt_ctx, url, NULL, &opts);
 		av_dict_free(&opts);
 
@@ -173,6 +176,7 @@ static void *ingest_thread_func(void *arg)
 		fmt_ctx->probesize = 500000;
 		fmt_ctx->max_analyze_duration = 500000;
 
+		data->ingest_phase = "probing the stream";
 		ret = avformat_find_stream_info(fmt_ctx, NULL);
 		if (ret < 0) {
 			dbg_log(LOG_WARNING, "[%s] Could not find stream info",
@@ -208,6 +212,7 @@ static void *ingest_thread_func(void *arg)
 		event_handler_on_connect(data);
 
 		AVPacket *pkt = av_packet_alloc();
+		data->ingest_phase = "receiving";
 
 		while (data->active) {
 			ret = av_read_frame(fmt_ctx, pkt);
@@ -223,6 +228,7 @@ static void *ingest_thread_func(void *arg)
 		}
 
 		av_packet_free(&pkt);
+		data->ingest_phase = "closing the stream";
 		decoder_close(data);
 		avformat_close_input(&data->fmt_ctx);
 		data->fmt_ctx = NULL;
@@ -236,9 +242,11 @@ static void *ingest_thread_func(void *arg)
 		}
 	}
 
+	data->ingest_phase = "stopping SRTLA";
 	srtla_server_stop(&data->srtla);
 
 	os_atomic_set_long(&data->connection_state, CONN_STATE_IDLE);
+	data->ingest_phase = "exited";
 	dbg_log(LOG_DEBUG, "[%s] Ingest thread exited", PLUGIN_NAME);
 	return NULL;
 }
@@ -268,9 +276,15 @@ void ingest_thread_stop(struct irl_source_data *data)
 
 	data->active = false;
 
+	const char *phase = data->ingest_phase;
+	blog(LOG_INFO, "[%s] Stopping ingest (was: %s)", PLUGIN_NAME,
+	     phase ? phase : "starting");
+	uint64_t t0 = os_gettime_ns();
+
 	pthread_join(data->ingest_thread, NULL);
 	data->thread_created = false;
 
 	os_atomic_set_long(&data->connection_state, CONN_STATE_IDLE);
-	dbg_log(LOG_DEBUG, "[%s] Ingest thread stopped", PLUGIN_NAME);
+	blog(LOG_INFO, "[%s] Ingest stopped in %llu ms", PLUGIN_NAME,
+	     (unsigned long long)((os_gettime_ns() - t0) / 1000000));
 }

@@ -314,6 +314,7 @@ static void frontend_event_cb(enum obs_frontend_event event, void *priv)
 
 	/* Start winding the IP thread down while OBS finishes closing */
 	g_ip_thread_active = false;
+	blog(LOG_INFO, "[%s] OBS exiting", PLUGIN_NAME);
 }
 
 bool obs_module_load(void)
@@ -358,6 +359,9 @@ void obs_module_post_load(void)
 
 void obs_module_unload(void)
 {
+	blog(LOG_INFO, "[%s] Unloading", PLUGIN_NAME);
+	uint64_t t0 = os_gettime_ns();
+
 	if (g_ip_thread_created) {
 		g_ip_thread_active = false;
 		pthread_join(g_ip_thread, NULL);
@@ -367,5 +371,6 @@ void obs_module_unload(void)
 	/* No curl handle may outlive curl_global_cleanup */
 	webhook_shutdown();
 	curl_global_cleanup();
-	dbg_log(LOG_INFO, "[%s] Plugin unloaded", PLUGIN_NAME);
+	blog(LOG_INFO, "[%s] Unloaded in %llu ms", PLUGIN_NAME,
+	     (unsigned long long)((os_gettime_ns() - t0) / 1000000));
 }
